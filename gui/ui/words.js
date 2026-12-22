@@ -57,11 +57,20 @@ export function reach({ verdict, checks }) {
 
 export const isBlocked = (row) => reach(row.diagnosis)[0] === "bad";
 
-export function address(row) {
-  if (row.local_only) return "이 컴퓨터만";
-  const every = row.addresses.some((a) => ["*", "0.0.0.0", "::", "[::]"].includes(a));
-  return every ? "모든 주소" : row.addresses.join(", ");
+export function address({ local_only, addresses }) {
+  if (local_only) return "이 컴퓨터만";
+  if (addresses.some((a) => ["*", "0.0.0.0", "::", "[::]"].includes(a))) return "모든 주소";
+  const [first, ...others] = addresses;
+  return others.length > 0 ? `${first} 외 ${others.length}개` : first;
 }
+
+/** 방화벽 API가 줄여 내는 이름. 윈도우 설정과 PowerShell에서 보이는 이름으로 바꾼다. */
+const PORT_NAMES = { Ply2Disc: "PlayToDiscovery", IPHTTPS: "IPHTTPSIn" };
+export const portText = (ports) =>
+  ports
+    .split(",")
+    .map((port) => PORT_NAMES[port] ?? port)
+    .join(", ");
 
 /** 켜고 끄는 변경의 이름 */
 export function toggleName({ action, target }) {

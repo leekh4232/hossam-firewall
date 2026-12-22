@@ -580,8 +580,15 @@ fn set_as_admin(set: &Set) -> Result<()> {
     for rule in &added {
         firewall.add(rule, port, program)?;
     }
+    let mut removed = Vec::new();
     for rule in from.iter().filter(|r| !to.contains(r)) {
-        firewall.remove(&decode(rule)?.name)?;
+        let name = decode(rule)?.name;
+        firewall.remove(&name)?;
+        removed.push(name);
+    }
+    if removed.iter().any(|name| rules::temporary(name)) {
+        // 규칙은 이미 바뀌었으므로 여기서 실패해도 오류로 알리지 않는다. 남은 작업은 다음 부팅 때 스스로 없어진다.
+        let _ = boot::uninstall_if_unused(&firewall, &removed);
     }
     Ok(())
 }

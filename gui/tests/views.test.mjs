@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as views from "../ui/views.js";
-import { conclusion, differences, josa } from "../ui/words.js";
+import { address, conclusion, differences, josa, portText } from "../ui/words.js";
 
 const PAGES = ["status", "find", "ports", "apps", "firewall", "history", "protect"];
 const SERVER = { macos: "/Applications/예시서버.app", windows: "C:\\예시\\예시서버.exe" };
@@ -41,6 +41,7 @@ function example(platform, change = {}) {
     busy: null,
     find: { port: "", result: null },
     query: "",
+    folded: [],
     skipped: false,
     setup: { open: false, chosen: [], extra: [] },
     view: {
@@ -181,7 +182,7 @@ test("보호 목록을 등록하기 전에만 첫 실행 화면이 나온다", (
   assert.equal(views.needsSetup(s), true);
   assert.match(clean(views.root(s)), /원격 접속에 쓰는 것을 골라 주세요/);
   s.skipped = true;
-  assert.match(clean(views.root(s)), /등록 안 함/);
+  assert.match(clean(views.root(s)), /id="side-pending">등록 안 함/);
 });
 
 test("연결을 기다리는 포트를 프로그램을 아는지로 나눈다", () => {
@@ -195,7 +196,7 @@ test("연결을 기다리는 포트를 프로그램을 아는지로 나눈다", 
       return text
         .split("<h3>")
         .slice(1)
-        .map((part) => [part.split("</h3>")[0], [...part.matchAll(/<tr><td>(\d+)<\/td>/g)].map((m) => m[1])]);
+        .map((part) => [part.match(/>([^<]+)<\/button><\/h3>/)[1], [...part.matchAll(/<tr><td[^>]*>(\d+)<\/td>/g)].map((m) => m[1])]);
     };
     waiting.items = [row(5001, null), row(5002, known.program), row(5003, null), row(5004, known.program)];
     assert.deepEqual(sections(), [
@@ -207,6 +208,47 @@ test("연결을 기다리는 포트를 프로그램을 아는지로 나눈다", 
     waiting.items = [];
     assert.deepEqual(sections(), [], page);
   }
+});
+
+test("섹션은 처음에 펼쳐져 있고 접을 수 있다", () => {
+  const s = example("windows");
+  const text = clean(views.root(s));
+  assert.match(text, /id="fold-known"[^>]* aria-expanded="true"/);
+  assert.match(text, /<div id="waiting-known">/);
+  const folded = clean(views.root({ ...s, folded: ["known"] }));
+  assert.match(folded, /id="fold-known"[^>]* aria-expanded="false"/);
+  assert.match(folded, /<div id="waiting-known" hidden>/);
+});
+
+test("왼쪽 메뉴는 단추다", () => {
+  const text = clean(views.root(example("windows", { page: "ports" })));
+  for (const page of PAGES) assert.match(text, new RegExp(`<button type="button" id="side-${page}" data-do="go" data-page="${page}"`));
+  assert.equal(text.match(/aria-current="page"/g).length, 1);
+});
+
+test("포트 번호가 없으면 바뀔 내용을 보이지 않는다", () => {
+  const change = { action: "port_open", target: { port: 0, protocol: "both" } };
+  const empty = clean(views.dialog(dialog(change, { port: "", preview: null }), example("windows")));
+  assert.match(empty, /포트 번호를 넣으세요/);
+  assert.match(empty, /data-do="submit" disabled>열기</);
+  assert.doesNotMatch(empty, /바깥 접속|앱 방화벽/);
+  const wrong = dialog(change, { port: "0", preview: null, problem: "예시 오류" });
+  assert.match(clean(views.dialog(wrong, example("windows"))), /role="alert">예시 오류/);
+});
+
+test("긴 칸은 줄이고 전체를 title로 보인다", () => {
+  const addresses = ["192.0.2.1", "192.0.2.2", "2001:db8::1"];
+  assert.equal(address({ addresses }), "192.0.2.1 외 2개");
+  assert.equal(address({ addresses: ["192.0.2.1"] }), "192.0.2.1");
+  const s = example("windows");
+  s.view.firewall.Ok.waiting.items[0].addresses = addresses;
+  assert.match(clean(views.root(s)), /title="192\.0\.2\.1, 192\.0\.2\.2, 2001:db8::1"/);
+});
+
+test("줄여 나온 포트 이름은 윈도우에서 보이는 이름으로 바꾼다", () => {
+  assert.equal(portText("Ply2Disc"), "PlayToDiscovery");
+  assert.equal(portText("80,IPHTTPS"), "80, IPHTTPSIn");
+  assert.equal(portText("Teredo"), "Teredo");
 });
 
 test("다른 프로그램이 정한 이름은 이스케이프한다", () => {

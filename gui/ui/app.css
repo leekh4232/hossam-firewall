@@ -41,13 +41,13 @@ body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.5 "Segoe UI","Ap
 .app{display:grid;grid-template-columns:184px 1fr;height:100vh}
 .app.full{grid-template-columns:1fr}
 button,input{font:inherit;color:inherit}
-:is(a,button,input):focus-visible,.choice label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+:is(button,input):focus-visible,.choice label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 
 /* 왼쪽 메뉴 */
 .side{padding:16px 8px;background:var(--side);border-right:1px solid var(--line)}
-.side a{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-radius:4px;color:inherit;text-decoration:none}
-.side a:hover{background:var(--line)}
-.side a[aria-current]{background:var(--accent);color:var(--on-accent);font-weight:600}
+.side button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:7px 10px;border:0;background:none}
+.side button:hover{background:var(--line)}
+.side button[aria-current]{background:var(--accent);color:var(--on-accent);font-weight:600}
 .side small{color:var(--warn);font-size:12px}
 .side [aria-current] small{color:inherit}
 
@@ -58,7 +58,10 @@ button,input{font:inherit;color:inherit}
 .head p{margin:0;color:var(--sub);font-size:13px}
 .head button:first-of-type{margin-left:auto}
 .pane h2{margin:20px 0 6px;font-size:14px}
-.pane h3{margin:14px 0 4px;color:var(--sub);font-size:13px}
+.pane h3{margin:12px 0 4px;font-size:13px}
+.fold{display:flex;align-items:center;gap:8px;padding:2px 6px 2px 2px;border:0;background:none;font-weight:600}
+.fold::before{content:"";border:5px solid transparent;border-left-color:var(--sub);border-right-width:0}
+.fold[aria-expanded=true]::before{transform:rotate(90deg)}
 .sub{color:var(--sub)}
 .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
 .ok,.warn,.bad{font-weight:600}
@@ -71,12 +74,17 @@ button:disabled{border-color:var(--line);background:var(--side);color:var(--sub)
 input:is([type=text],[type=search]){padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--field)}
 input[aria-invalid=true]{border-color:var(--bad)}
 
+/* 표의 모든 칸은 한 줄. 긴 칸은 말줄임, 창보다 넓은 표는 가로 스크롤 */
+.table{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-th,td{height:38px;padding:4px 8px;border-bottom:1px solid var(--line);text-align:left}
+th,td{height:38px;padding:4px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+td{max-width:200px;overflow:hidden;text-overflow:ellipsis}
+/* 단추의 초점 테두리가 잘리지 않게 한다 */
+td:has(button){max-width:none;overflow:visible}
 th{height:28px;color:var(--sub);font-size:12px;font-weight:400}
 /* 마지막 열 제목이 비어 있으면 단추 열이다 */
 table:has(th:last-child:empty) td:last-child{text-align:right}
-td small{display:block;color:var(--sub);font-size:12px;line-height:1.3}
+td small{margin-left:4px;color:var(--sub);font-size:12px}
 
 /* 켜고 끄는 줄 */
 .rows{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
@@ -143,7 +151,6 @@ td small{display:block;color:var(--sub);font-size:12px;line-height:1.3}
 
 /* 시안에 없던 것 */
 .dialog::backdrop{background:#0006}
-.dialog table{margin-bottom:12px}
+.dialog .table{margin-bottom:12px}
 .list{max-height:240px;margin:0 0 12px;padding-left:20px;overflow:auto}
-td{overflow-wrap:anywhere}
 .first .actions{justify-content:flex-end;margin-top:20px}

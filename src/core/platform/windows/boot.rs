@@ -11,19 +11,20 @@ use windows::Win32::System::TaskScheduler::*;
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::BSTR;
 
-use super::admin::write_shared;
+use super::admin::{shared_dir, write_shared};
 use super::firewall::Firewall;
-use super::rules;
+use super::rules::{self, Rules};
 use crate::core::error::{Error, Result};
 
 const TASK: &str = "hossam-firewall-clean-temporary";
+const PROGRAM: &str = "hossam-firewall.exe";
 /// 관리자와 시스템만 바꾸고 일반 사용자는 보기만 한다.
 const TASK_SDDL: &str = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)";
 
 /// 임시 규칙을 넣기 전에 부른다. 이미 있으면 새 판으로 바꾼다.
 pub fn install() -> Result<()> {
     let program = std::fs::read(std::env::current_exe()?)?;
-    let program = write_shared("hossam-firewall.exe", &program)?;
+    let program = write_shared(PROGRAM, &program)?;
     let xml = task_xml(&program.to_string_lossy());
     let none = VARIANT::default();
     // SAFETY: COM 호출에 넘기는 글과 값은 호출이 끝날 때까지 살아 있다.
@@ -53,8 +54,31 @@ pub fn clean() -> Result<()> {
     }
     result?;
     // 지울 규칙이 없으면 작업도 남기지 않는다. 다음 임시 규칙을 넣을 때 다시 만든다.
+    // 실행 파일은 지금 돌고 있는 자신이라 지우지 못한다.
+    delete_task()
+}
+
+/// 임시 규칙이 하나도 남지 않았으면 작업과 복사해 둔 실행 파일을 지운다.
+/// 방금 지운 규칙 `removed`는 목록에 늦게 반영될 수 있어 세지 않는다.
+pub fn uninstall_if_unused(firewall: &Firewall, removed: &[String]) -> Result<()> {
+    let rules = firewall.rules()?;
+    let left = |name: &String| rules::temporary(name) && !removed.contains(name);
+    if hides_names(&rules) || rules.list.iter().any(|r| left(&r.name)) {
+        return Ok(());
+    }
+    delete_task()?;
+    std::fs::remove_file(shared_dir()?.join(PROGRAM))?;
+    Ok(())
+}
+
+fn delete_task() -> Result<()> {
     unsafe { folder()?.DeleteTask(&BSTR::from(TASK), 0) }?;
     Ok(())
+}
+
+/// 이름을 못 읽은 규칙은 임시 규칙일 수 있다.
+fn hides_names(rules: &Rules) -> bool {
+    !rules.skipped.is_empty() || rules.list.iter().any(|r| r.lacks(&["name"]))
 }
 
 fn remove_temporary() -> Result<()> {
@@ -63,8 +87,8 @@ fn remove_temporary() -> Result<()> {
     for rule in rules.list.iter().filter(|r| rules::temporary(&r.name)) {
         firewall.remove(&rule.name)?;
     }
-    // 이름을 못 읽은 규칙이 임시 규칙일 수 있어 작업을 남기고 다음 부팅 때 다시 본다.
-    if !rules.skipped.is_empty() || rules.list.iter().any(|r| r.lacks(&["name"])) {
+    // 작업을 남기고 다음 부팅 때 다시 본다.
+    if hides_names(&rules) {
         return Err(Error::failed(
             "unreadable_rules",
             "읽지 못한 방화벽 규칙이 있습니다.",

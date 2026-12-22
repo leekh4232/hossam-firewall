@@ -22,6 +22,8 @@ const s = {
   busy: null,
   find: { port: "", result: null },
   query: "",
+  /** 접어 둔 섹션. 세 화면이 함께 쓴다. */
+  folded: [],
   skipped: localStorage.getItem(SKIPPED) === "yes",
   setup: { open: false, chosen: [], extra: [] },
 };
@@ -50,9 +52,22 @@ function render() {
     return;
   }
   const scroll = document.querySelector(".pane, .first")?.scrollTop;
-  draw($("root"), views.root(s));
+  // 왼쪽 메뉴는 다시 만들지 않는다. 화면 읽기와 자동화 도구가 붙잡은 단추가 사라지면 다음 누름이 듣지 않는다.
+  if (views.needsSetup(s) || !$("pane")) draw($("root"), views.root(s));
+  else {
+    draw($("pane"), views.pane(s));
+    markSide();
+  }
   const pane = document.querySelector(".pane, .first");
   if (scroll && pane) pane.scrollTop = scroll;
+}
+
+function markSide() {
+  for (const item of document.querySelectorAll(".side button")) {
+    if (item.dataset.page === s.page) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  }
+  $("side-pending").hidden = !views.pending(s);
 }
 
 function renderDialog() {
@@ -393,6 +408,11 @@ const TARGET_PAGES = { port: "ports", app: "apps", rule: "find" };
 const handlers = {
   go: ({ page }) => go(page),
   refresh: () => read(),
+  fold: ({ section }) => {
+    const { folded } = s;
+    s.folded = folded.includes(section) ? folded.filter((key) => key !== section) : [...folded, section];
+    render();
+  },
   stop: stopReading,
   seen: () => {
     s.changed = [];
@@ -481,12 +501,6 @@ const handlers = {
 const openRules = (rules) => openChange({ action: "rule_disable", target: { rules } }, { keep: true });
 
 document.addEventListener("click", (event) => {
-  const link = event.target.closest(".side a");
-  if (link) {
-    event.preventDefault();
-    go(link.hash.slice(1));
-    return;
-  }
   const button = event.target.closest("[data-do]");
   if (button) handlers[button.dataset.do](button.dataset);
 });

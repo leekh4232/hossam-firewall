@@ -14,6 +14,7 @@ import {
   isBlocked,
   josa,
   onOff,
+  portText,
   reach,
   recordState,
   shortTime,
@@ -43,10 +44,13 @@ function button(text, act, { look = "", disabled = false, id = "", ...data } = {
 const notice = (look, body, action) =>
   html`<div class="notice ${look}"><p>${body}</p>${action}</div>`;
 
-const table = (heads, rows) => html`<table>
+/** 칸은 늘 한 줄이고 넘치면 말줄임이 된다. 글로 된 칸은 전체를 title로 보인다. */
+const table = (heads, rows) => html`<div class="table"><table>
 <thead><tr>${heads.map((h) => html`<th>${h}</th>`)}</tr></thead>
-<tbody>${rows.map((cells) => html`<tr>${cells.map((c) => html`<td>${c}</td>`)}</tr>`)}</tbody>
-</table>`;
+<tbody>${rows.map((cells) => html`<tr>${cells.map((c) => html`<td${typeof c === "string" && html` title="${c}"`}>${c}</td>`)}</tr>`)}</tbody>
+</table></div>`;
+
+const titled = (title, content) => html`<span title="${title}">${content}</span>`;
 
 const steps = (rows) => html`<ol class="steps">${rows.map(
   ([name, look, word, text]) =>
@@ -70,22 +74,22 @@ const isWindows = (s) => (s.view?.platform ?? s.platform) === "windows";
 const firewall = (s) => s.view?.firewall.Ok;
 const protectedItems = (s) => s.view?.protect.Ok?.protected ?? [];
 const untrusted = (s) => s.view && !["registered", "pending"].includes(s.view.protect.Ok?.setup);
-const pending = (s) => s.view?.protect.Ok?.setup === "pending";
+export const pending = (s) => s.view?.protect.Ok?.setup === "pending";
 
 const isProtectedPort = (s, port) => protectedItems(s).some((i) => i.port === port);
 const isProtectedApp = (s, path) => protectedItems(s).some((i) => i.path === path);
 
 export const root = (s) =>
-  needsSetup(s) ? firstRun(s) : html`<div class="app">${side(s)}<main class="pane">${pane(s)}</main></div>`;
+  needsSetup(s) ? firstRun(s) : html`<div class="app">${side(s)}<main class="pane" id="pane">${pane(s)}</main></div>`;
 
 /** 보호 목록을 등록하지도 건너뛰지도 않은 첫 실행이거나, 등록 화면을 직접 연 때 */
 export const needsSetup = (s) => s.setup.open || (pending(s) && !s.skipped);
 
 const side = (s) => html`<nav class="side" aria-label="기능">${Object.entries(PAGES).map(
   ([page, name]) =>
-    html`<a href="#${page}" id="side-${page}"${s.page === page && html` aria-current="page"`}>${name}${
-      page === "protect" && pending(s) && html` <small>등록 안 함</small>`
-    }</a>`,
+    html`<button type="button" id="side-${page}" data-do="go" data-page="${page}"${s.page === page && html` aria-current="page"`}>${name}${
+      page === "protect" && html` <small id="side-pending"${!pending(s) && html` hidden`}>등록 안 함</small>`
+    }</button>`,
 )}</nav>`;
 
 function head(s, text, actions) {
@@ -102,7 +106,7 @@ function readTimes(s) {
   return `${s.readAt ?? ""}에 읽음${pf ? ` · 포트 규칙 ${pf.slice(11, 16)}` : ""}`;
 }
 
-function pane(s) {
+export function pane(s) {
   const page = { status, find, ports, apps, firewall: toggles, history, protect }[s.page];
   if (!s.view) return html`${head(s, "", refresh())}${s.reading ? reading(s) : stopped()}`;
   const error = s.view.firewall.Err;
@@ -186,7 +190,7 @@ const askPf = (s) =>
 
 // G1~G3
 function status(s) {
-  const { status, waiting } = firewall(s);
+  const { status } = firewall(s);
   const off = (status.profiles ?? []).filter((p) => !p.enabled).map((p) => PROFILES[p.profile][0]);
   return html`${head(s, readTimes(s), refresh())}${notices(s)}${askPf(s)}${groupPolicy(s)}${
     off.length > 0 &&
@@ -196,7 +200,7 @@ function status(s) {
       button("방화벽 열기", "go", { page: "firewall" }),
     )
   }<ul class="rows">${isWindows(s) ? status.profiles.map(profileRow) : macRows(status, firewall(s))}</ul>
-<h2>연결을 기다리는 포트</h2>${waitingTable(s, waiting, false)}`;
+<h2>연결을 기다리는 포트</h2>${waitingTable(s, false)}`;
 }
 
 const row = (name, text, value, more) =>
@@ -225,24 +229,29 @@ function macRows(status, { pf_read_at }) {
   ];
 }
 
-/** 연결을 기다리는 포트를 프로그램을 아는 것과 모르는 것으로 나눈 표. 빈 섹션은 뺀다. */
-function waitingSections(items, heads, cells) {
+/** 연결을 기다리는 포트를 프로그램을 아는 것과 모르는 것으로 나눈 표. 접을 수 있고 빈 섹션은 뺀다. */
+function waitingSections(s, heads, cells) {
+  const { items } = firewall(s).waiting;
   const sections = [
-    ["확인 가능한 프로그램", items.filter((w) => w.program)],
-    ["알 수 없는 프로그램", items.filter((w) => !w.program)],
+    ["known", "확인 가능한 프로그램", items.filter((w) => w.program)],
+    ["unknown", "알 수 없는 프로그램", items.filter((w) => !w.program)],
   ];
-  return sections.map(
-    ([name, found]) => found.length > 0 && html`<h3>${name} ${found.length}개</h3>${table(heads, found.map(cells))}`,
-  );
+  return sections.map(([key, name, found]) => {
+    if (found.length === 0) return null;
+    const folded = s.folded.includes(key);
+    return html`<h3><button type="button" class="fold" id="fold-${key}" data-do="fold" data-section="${key}" aria-expanded="${String(!folded)}" aria-controls="waiting-${key}">${name} ${found.length}개</button></h3>
+<div id="waiting-${key}"${folded && html` hidden`}>${table(heads, found.map(cells))}</div>`;
+  });
 }
 
-function waitingTable(s, waiting, closable) {
+function waitingTable(s, closable) {
+  const { waiting } = firewall(s);
   const heads = ["포트", "프로토콜", "받는 주소", "프로그램", "바깥 접속", ""];
   const cells = (w) => [
     w.port,
     PROTOCOLS[w.protocol],
-    address(w),
-    html`${programName(w)}${isProtectedPort(s, w.port) && html`<small>보호 포트</small>`}`,
+    titled(w.addresses.join(", "), address(w)),
+    titled(programName(w), html`${programName(w)}${isProtectedPort(s, w.port) && html` <small>보호 포트</small>`}`),
     mark(reach(w.diagnosis)),
     w.diagnosis.verdict !== "local_only" &&
       (isBlocked(w)
@@ -256,7 +265,7 @@ function waitingTable(s, waiting, closable) {
         ? "다른 사용자나 시스템의 프로그램은 포트 규칙을 읽은 뒤에 보입니다."
         : "연결을 기다리는 포트를 읽지 못했습니다."
     }</p>`
-  }${waiting.items.length > 0 ? waitingSections(waiting.items, heads, cells) : html`<p>연결을 기다리는 프로그램이 없습니다.</p>`}`;
+  }${waiting.items.length > 0 ? waitingSections(s, heads, cells) : html`<p>연결을 기다리는 프로그램이 없습니다.</p>`}`;
 }
 
 const programName = (w) => (w.program ? baseName(w.program) : "알 수 없는 프로그램");
@@ -273,7 +282,6 @@ ${error && html`<p class="bad" role="alert">${error}</p>`}${result ? findResult(
 }
 
 function findList(s) {
-  const { items } = firewall(s).waiting;
   const cells = (w) => [
     w.port,
     PROTOCOLS[w.protocol],
@@ -281,8 +289,8 @@ function findList(s) {
     button("검사", "diagnose", { port: w.port, protocol: w.protocol }),
   ];
   return (
-    items.length > 0 &&
-    html`<h2>연결을 기다리는 포트에서 고르기</h2>${waitingSections(items, ["포트", "프로토콜", "프로그램", ""], cells)}`
+    firewall(s).waiting.items.length > 0 &&
+    html`<h2>연결을 기다리는 포트에서 고르기</h2>${waitingSections(s, ["포트", "프로토콜", "프로그램", ""], cells)}`
   );
 }
 
@@ -319,7 +327,7 @@ function fixes(s, { port, verdict, checks }) {
 
 // G9, G10
 function ports(s) {
-  const { rules, waiting } = firewall(s);
+  const { rules } = firewall(s);
   const windows = isWindows(s);
   const actions = html`${refresh()}${
     windows
@@ -328,7 +336,7 @@ function ports(s) {
   }`;
   return html`${head(s, readTimes(s), actions)}${notices(s, rules)}${groupPolicy(s)}
 <h2>${windows ? "포트 규칙" : "닫은 포트"}</h2>${windows ? ruleTable(rules) : closedPorts(s, rules)}
-<h2>연결을 기다리는 포트</h2>${waitingTable(s, waiting, true)}`;
+<h2>연결을 기다리는 포트</h2>${waitingTable(s, true)}`;
 }
 
 function closedPorts(s, rules) {
@@ -337,7 +345,7 @@ function closedPorts(s, rules) {
     r.port,
     PROTOCOLS[r.protocol],
     r.own ? keepWord(r.keep) : "알 수 없음",
-    r.own ? "이 앱" : html`다른 도구<small>${r.source}</small>`,
+    r.own ? "이 앱" : titled(r.source, html`다른 도구 <small>${r.source}</small>`),
     r.own
       ? button("열기", "port", { op: "open", port: r.port, protocol: r.protocol, keep: r.keep })
       : html`<span class="sub">이 앱에서 풀 수 없음</span>`,
@@ -366,11 +374,11 @@ function ruleTable(rules) {
   const rows = rules.items
     .toSorted((a, b) => own(a) - own(b))
     .map((r) => [
-      r.port,
+      portText(r.port),
       PROTOCOLS[r.protocol],
       r.blocks ? mark(["bad", "차단"]) : "허용",
       keepWord(r.keep),
-      r.own ? "이 앱" : html`다른 곳<small>${r.source}</small>`,
+      r.own ? "이 앱" : titled(r.source, html`다른 곳 <small>${r.source}</small>`),
       r.own
         ? button(r.blocks ? "열기" : "닫기", "port", {
             op: r.blocks ? "open" : "close",
@@ -420,12 +428,12 @@ export function appList(s) {
     const used = waiting.items.filter((w) => same(w.program, app.path)).map((w) => w.port);
     const op = app.state === "blocked" ? "allow" : "block";
     return [
-      html`${app.name}${isProtectedApp(s, app.path) && html`<small>보호 앱</small>`}`,
+      titled(app.name, html`${app.name}${isProtectedApp(s, app.path) && html` <small>보호 앱</small>`}`),
       mark(appState(app.state)),
       [...new Set(used)].join(", "),
       app.path
         ? button(op === "allow" ? "허용" : "차단", "app", { op, path: app.path })
-        : html`<span class="sub">경로를 몰라 「앱 추가」로 골라야 함</span>`,
+        : html`<span class="sub" title="경로를 몰라 앱 파일을 직접 골라야 합니다.">「앱 추가」로 고르기</span>`,
     ];
   });
   return table(["앱", "들어오는 연결", "지금 쓰는 포트", ""], rows);
@@ -522,7 +530,7 @@ export function candidates(s) {
 function firstRun(s) {
   const { chosen, extra } = s.setup;
   const rows = candidates(s).map(({ path, labels }) => [
-    html`<label><input type="checkbox" id="pick-${path}" data-pick="${path}"${chosen.includes(path) && html` checked`}> ${baseName(path)}</label>`,
+    html`<label><input type="checkbox" id="pick-${path}" data-pick="${path}"${chosen.includes(path) && html` checked`}> ${titled(baseName(path), baseName(path))}</label>`,
     labels.join(", "),
   ]);
   const names = [...chosen.map(baseName), ...extra.map((i) => (i.port ? `${i.port}번` : baseName(i.path)))];
@@ -646,12 +654,13 @@ export const canSubmit = (d) =>
 
 /** 값을 고를 때마다 바뀌는 부분 */
 export function preview(d, s) {
+  if (d.change.target.port === 0) return noPort(d);
   if (d.error) return previewError(d);
   const hits = d.preview?.hits ?? [];
   const risky = hits.length > 0 || isTurningOff(d.change);
   const installs = d.preview?.installs ?? [];
   const name = actionName(d.change);
-  return html`${d.problem && html`<p class="bad" role="alert">${d.problem}</p>`}${
+  return html`${
     d.moved && notice("warn", "그 사이 값이 바뀌어 바뀔 내용을 다시 계산했습니다. 다시 확인하세요.")
   }${hits.length > 0 && danger(hits)}${isTurningOff(d.change) && turningOff(d.change, s)}
 ${d.change.action === "rule_disable" && ruleList(d.change.target.rules)}
@@ -667,6 +676,9 @@ ${actions(
   button(installs.length > 0 ? `설치하고 ${name}` : name, "submit", { look: risky ? "danger" : "main", disabled: !canSubmit(d) }),
 )}`;
 }
+
+const noPort = (d) => html`<p${d.problem ? html` class="bad" role="alert"` : html` class="sub"`}>${d.problem ?? "포트 번호를 넣으세요."}</p>
+${actions(close(), button(d.change.action === "port_open" ? "열기" : "닫기", "submit", { look: "main", disabled: true }))}`;
 
 function previewError({ error }) {
   const rules = error.code === "blocked_by_other_rule" && error.details;
