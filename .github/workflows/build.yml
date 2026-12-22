@@ -1,0 +1,51 @@
+# 형식 검사, 정적 검사, 자동 시험, 빌드. 자동 시험은 예시 출력과 가짜 도구만 쓰고 러너의 방화벽을 읽거나 바꾸지 않음
+# 릴리스는 만들지 않고 실행 파일을 실행 결과에만 올림
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, os: macos-15 }
+          - { name: macos-x64, os: macos-15-intel }
+          - { name: windows-x64, os: windows-latest }
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+          rustup default 1.100.1
+
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hossam-firewall-${{ matrix.name }}
+          path: |
+            target/release/hossam-firewall
+            target/release/hossam-firewall.exe
+          if-no-files-found: error
