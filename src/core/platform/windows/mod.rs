@@ -1,4 +1,5 @@
 mod admin;
+mod boot;
 mod firewall;
 mod net;
 mod rules;
@@ -18,10 +19,9 @@ use firewall::{ALL_PROFILES, Firewall, mask};
 use rules::{ANY, Match, Own, Rule, TCP, UDP, Wish};
 
 pub use admin::{elevated, only_admin_writes, shared_dir};
+pub use boot::clean as clean_temporary;
 
 pub const NAME: &str = "windows";
-/// 「재부팅까지」를 지키는 방법을 정하지 못해, 지금은 규칙이 재부팅 뒤에도 남는다.
-pub const TEMPORARY_RULES: bool = false;
 
 const PROFILES: [Profile; 3] = [Profile::Domain, Profile::Private, Profile::Public];
 
@@ -77,7 +77,7 @@ pub fn ports(_with_pf: bool, _via: Via) -> Result<Ports> {
                 protocol: r.proto()?,
                 blocks: !r.allow,
                 own: r.own(),
-                keep: true,
+                keep: !rules::temporary(&r.name),
                 port: r.ports,
                 source: r.name,
             })
@@ -290,7 +290,7 @@ pub fn resolve(change: Change) -> Result<Change> {
 fn own_rules(rules: &[Rule], change: &Change) -> Vec<Own> {
     rules
         .iter()
-        .filter(|r| r.own() && r.enabled)
+        .filter(|r| r.enabled)
         .filter(|r| match change {
             Change::PortOpen { port, .. } | Change::PortClose { port, .. } => {
                 r.program.is_empty() && r.ports == port.to_string()
@@ -300,12 +300,7 @@ fn own_rules(rules: &[Rule], change: &Change) -> Vec<Own> {
             }
             _ => false,
         })
-        .map(|r| Own {
-            name: r.name.clone(),
-            allow: r.allow,
-            protocol: r.protocol,
-            profiles: r.profiles,
-        })
+        .filter_map(Rule::as_own)
         .collect()
 }
 
@@ -350,7 +345,7 @@ pub fn read_state(change: &Change) -> Result<State> {
     })
 }
 
-pub fn wanted(change: &Change, record: u64) -> Result<State> {
+pub fn wanted(change: &Change, keep: bool, record: u64) -> Result<State> {
     let (allow, protocols) = match change {
         Change::FirewallSet { enabled, .. } => return Ok(State::Toggle { enabled: *enabled }),
         Change::RuleDisable { .. } => return Ok(State::Toggle { enabled: false }),
@@ -401,14 +396,24 @@ pub fn wanted(change: &Change, record: u64) -> Result<State> {
             .details(serde_json::to_value(blocking)?));
         }
     }
+    let own = own_rules(&rules, change);
+    let kept_block = |r: &Own| !r.allow && !r.temporary() && protocols.contains(&r.protocol);
+    if allow && !keep && own.iter().any(kept_block) {
+        // 차단 규칙을 지우면 재부팅 뒤에 되살릴 수 없어 「재부팅까지」를 지키지 못한다.
+        return Err(Error::failed(
+            "kept_block_exists",
+            "이 앱이 「계속」으로 닫은 포트라 재부팅까지만 열 수 없습니다.",
+        )
+        .next("「계속」(--keep)으로 열거나, 닫은 기록을 되돌리세요."));
+    }
     let wish = Wish {
         record,
+        keep,
         allow,
         protocols,
         // 허용은 지금 쓰는 프로필에만, 차단은 모든 프로필에 넣는다.
         profiles: if allow { current } else { ALL_PROFILES },
     };
-    let own = own_rules(&rules, change);
     let own = rules::wanted(&own, &wish, |protocol| {
         others(true, protocol).next().is_none()
     });
@@ -455,9 +460,14 @@ fn set_as_admin(set: &Set) -> Result<()> {
         Change::AppAllow { path } | Change::AppBlock { path } => (None, Some(path.as_str())),
         _ => return Err(Error::usage("잘못된 요청입니다.")),
     };
+    let added = to.iter().filter(|r| !from.contains(r));
+    let added = added.map(decode).collect::<Result<Vec<_>>>()?;
+    if added.iter().any(Own::temporary) {
+        boot::install()?;
+    }
     // 더하기를 먼저 해서, 실패해도 원래 규칙이 남게 한다.
-    for rule in to.iter().filter(|r| !from.contains(r)) {
-        firewall.add(&decode(rule)?, port, program)?;
+    for rule in &added {
+        firewall.add(rule, port, program)?;
     }
     for rule in from.iter().filter(|r| !to.contains(r)) {
         firewall.remove(&decode(rule)?)?;

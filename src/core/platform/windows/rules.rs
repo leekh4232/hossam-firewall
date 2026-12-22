@@ -8,6 +8,12 @@ pub const ANY: i32 = 256;
 
 /// 이 앱이 넣는 규칙 이름의 앞부분. 뒤에 기록 번호와 프로토콜이 붙는다.
 pub const PREFIX: &str = "hossam-firewall-";
+/// 재부팅까지만 둘 규칙. 이름이 곧 기록이라 부팅 때 이 이름만 보고 지운다.
+const TEMPORARY: &str = "hossam-firewall-temp-";
+
+pub fn temporary(name: &str) -> bool {
+    name.starts_with(TEMPORARY)
+}
 
 /// 들어오는 연결 규칙
 #[derive(Clone, Debug)]
@@ -45,6 +51,15 @@ impl Rule {
             protocol: self.protocol,
             ports: self.ports.clone(),
         }
+    }
+
+    pub fn as_own(&self) -> Option<Own> {
+        self.own().then(|| Own {
+            name: self.name.clone(),
+            allow: self.allow,
+            protocol: self.protocol,
+            profiles: self.profiles,
+        })
     }
 
     pub fn all_ports(&self) -> bool {
@@ -109,6 +124,10 @@ pub struct Own {
 }
 
 impl Own {
+    pub fn temporary(&self) -> bool {
+        temporary(&self.name)
+    }
+
     pub fn encode(&self) -> String {
         let action = if self.allow { "allow" } else { "block" };
         format!("{action}:{}:{}:{}", self.protocol, self.profiles, self.name)
@@ -132,35 +151,46 @@ impl Own {
 /// 규칙 하나를 더할 때의 값
 pub struct Wish {
     pub record: u64,
+    pub keep: bool,
     pub allow: bool,
     pub protocols: Vec<i32>,
     pub profiles: i32,
 }
 
 /// 이 앱의 규칙이 어떻게 되어야 하는지 정한다.
-/// 닫을 때 이 앱의 허용 규칙만 지워도 닫히는 프로토콜(`enough`)에는 차단 규칙을 더하지 않는다.
+/// 「재부팅까지」 닫을 때 「계속」 허용 규칙은 두고 차단 규칙을 더해, 재부팅하면 원래대로 열리게 한다.
+/// 이 앱의 허용 규칙만 지워도 닫히는 프로토콜(`enough`)에는 차단 규칙을 더하지 않는다.
 pub fn wanted(own: &[Own], wish: &Wish, enough: impl Fn(i32) -> bool) -> Vec<Own> {
-    let mut rules: Vec<Own> = own
-        .iter()
-        .filter(|r| r.allow == wish.allow || !wish.protocols.contains(&r.protocol))
-        .cloned()
-        .collect();
+    let stays = |r: &Own| {
+        let same = r.allow == wish.allow;
+        !wish.protocols.contains(&r.protocol)
+            || if r.temporary() {
+                same && !wish.keep
+            } else {
+                same || !wish.keep
+            }
+    };
+    let mut rules: Vec<Own> = own.iter().filter(|r| stays(r)).cloned().collect();
     for &protocol in &wish.protocols {
-        let mut same = own.iter().filter(|r| r.protocol == protocol);
+        let allowed = |rules: &[Own]| rules.iter().any(|r| r.allow && r.protocol == protocol);
         // 다른 네트워크에서 넣은 규칙은 지금 프로필에 효과가 없다.
-        let present = same
-            .clone()
-            .any(|r| r.allow == wish.allow && r.profiles & wish.profiles == wish.profiles);
-        if present || (!wish.allow && same.any(|r| r.allow) && enough(protocol)) {
+        let present = rules.iter().any(|r| {
+            r.protocol == protocol
+                && r.allow == wish.allow
+                && r.profiles & wish.profiles == wish.profiles
+        });
+        let closed = !wish.allow && allowed(own) && !allowed(&rules) && enough(protocol);
+        if present || closed {
             continue;
         }
+        let prefix = if wish.keep { PREFIX } else { TEMPORARY };
         let suffix = match protocol {
             TCP => "-tcp",
             UDP => "-udp",
             _ => "",
         };
         rules.push(Own {
-            name: format!("{PREFIX}{}{suffix}", wish.record),
+            name: format!("{prefix}{}{suffix}", wish.record),
             allow: wish.allow,
             protocol,
             profiles: wish.profiles,
@@ -209,6 +239,7 @@ mod tests {
     fn closing_removes_own_allow_before_adding_a_block() {
         let wish = |allow| Wish {
             record: 7,
+            keep: true,
             allow,
             protocols: vec![TCP],
             profiles: 2,
@@ -219,5 +250,27 @@ mod tests {
         assert!(wanted(&opened, &wish(false), |_| true).is_empty());
         assert!(!wanted(&opened, &wish(false), |_| false)[0].allow);
         assert!(!wanted(&[], &wish(false), |_| true)[0].allow);
+    }
+
+    #[test]
+    fn temporary_rules_are_named_for_the_boot_task() {
+        let wish = |allow, keep| Wish {
+            record: 9,
+            keep,
+            allow,
+            protocols: vec![TCP],
+            profiles: 2,
+        };
+        let opened = wanted(&[], &wish(true, false), |_| true);
+        assert_eq!(opened[0].name, "hossam-firewall-temp-9-tcp");
+        assert!(opened[0].temporary());
+        // 「계속」으로 다시 열면 임시 규칙을 바꿔 넣는다.
+        let kept = wanted(&opened, &wish(true, true), |_| true);
+        assert!(kept.len() == 1 && !kept[0].temporary());
+        // 임시로 닫으면 계속 허용은 남고, 부팅 때 지울 차단만 더해진다.
+        let closed = wanted(&kept, &wish(false, false), |_| true);
+        assert_eq!(closed[0], kept[0]);
+        assert!(closed.len() == 2 && !closed[1].allow && closed[1].temporary());
+        assert_eq!(wanted(&closed, &wish(true, false), |_| true), kept);
     }
 }

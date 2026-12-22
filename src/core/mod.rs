@@ -116,7 +116,8 @@ pub fn apply(request: Request) -> Result<Applied> {
     } else {
         plan.change.clone()
     };
-    let keep = request.keep || !platform::TEMPORARY_RULES;
+    // 유지 기간은 포트 규칙에만 있다.
+    let keep = request.keep || !plan.change.is_port();
     let mut record = history.begin(request.via, recorded, keep)?;
     let result = execute(&plan, &request, &mut record);
     match &result {
@@ -137,16 +138,12 @@ pub fn apply(request: Request) -> Result<Applied> {
         }
     }
     history.finish(&record, plan.undone.filter(|_| result.is_ok()))?;
-    let mut warnings = result?;
-    if !request.keep && !undo && plan.change.is_port() && !platform::TEMPORARY_RULES {
-        warnings.push("temporary_not_supported");
-    }
     Ok(Applied {
         changed: true,
         record: Some(record.id),
         before: record.before,
         after: record.after,
-        warnings,
+        warnings: result?,
     })
 }
 
@@ -166,7 +163,7 @@ fn execute(plan: &Plan, request: &Request, record: &mut Record) -> Result<Vec<&'
     let before = platform::read_state(change)?;
     record.before = Some(before.clone());
     let want = match &plan.goal {
-        Goal::Do => platform::wanted(change, record.id)?,
+        Goal::Do => platform::wanted(change, record.keep, record.id)?,
         Goal::Restore { expect, want } if before == *expect => want.clone(),
         Goal::Restore { expect, .. } => return Err(changed_elsewhere(expect, &before)),
     };

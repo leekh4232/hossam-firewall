@@ -22,8 +22,6 @@ pub use alf::{AppFirewall, apps};
 pub use pf::{KEEP_FILES, set_port};
 
 pub const NAME: &str = "macos";
-/// 직접 넣은 pf 규칙은 재부팅하면 사라진다.
-pub const TEMPORARY_RULES: bool = true;
 
 const SHARED_DIR: &str = "/Library/Application Support/hossam-firewall";
 
@@ -192,7 +190,7 @@ fn unreadable() -> Error {
     )
 }
 
-pub fn wanted(change: &Change, _record: u64) -> Result<State> {
+pub fn wanted(change: &Change, _keep: bool, _record: u64) -> Result<State> {
     let app = |app| State::App { app, rules: vec![] };
     Ok(match change {
         Change::AppAllow { .. } => app(AppState::Allowed),

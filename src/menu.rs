@@ -434,14 +434,9 @@ fn port_menu() -> Result<()> {
     let Some(protocol) = select("프로토콜:", protocols.into())? else {
         return Ok(());
     };
-    let keep = if platform::TEMPORARY_RULES {
-        let choices = vec![choice("재부팅까지", false), choice("계속", true)];
-        match select("언제까지 유지할까요?", choices)? {
-            Some(keep) => keep,
-            None => return Ok(()),
-        }
-    } else {
-        true
+    let choices = vec![choice("재부팅까지", false), choice("계속", true)];
+    let Some(keep) = select("언제까지 유지할까요?", choices)? else {
+        return Ok(());
     };
     let change = if open {
         Change::PortOpen { port, protocol }
@@ -561,11 +556,7 @@ fn apply(change: Change, keep: bool) -> Result<()> {
     row("하는 일", &change.label(), "");
     if let Change::PortOpen { protocol, .. } | Change::PortClose { protocol, .. } = &change {
         row("프로토콜", protocol.label(), "");
-        let keep = match (platform::TEMPORARY_RULES, keep) {
-            (false, _) => "재부팅 뒤에도 남음",
-            (true, true) => "계속",
-            (true, false) => "재부팅까지",
-        };
+        let keep = if keep { "계속" } else { "재부팅까지" };
         row("유지", keep, "");
     }
     #[cfg(target_os = "macos")]

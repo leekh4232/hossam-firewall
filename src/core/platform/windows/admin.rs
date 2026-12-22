@@ -127,7 +127,14 @@ pub fn elevated(hex: &str) -> Result<()> {
             protect::guard(&set.change, set.undo, set.via, set.typed.as_deref())?;
             super::set_as_admin(&set)
         }
-        Task::SaveProtected(text) => write_protected(&text),
+        Task::SaveProtected(text) => {
+            // 일반 사용자가 미리 만들어 둔 폴더는 믿지 않는다. 사람이 다시 등록할 때만 새로 만든다.
+            let dir = shared_dir()?;
+            if dir.exists() && !admin_only(&dir)? {
+                std::fs::remove_dir_all(&dir)?;
+            }
+            write_shared("protected.json", text.as_bytes()).map(|_| ())
+        }
     }
 }
 
@@ -143,11 +150,14 @@ pub fn shared_dir() -> Result<PathBuf> {
     }
 }
 
-fn write_protected(text: &str) -> Result<()> {
+/// 관리자만 쓰는 폴더에 파일을 넣고 그 경로를 돌려준다.
+pub fn write_shared(name: &str, contents: &[u8]) -> Result<PathBuf> {
     let dir = shared_dir()?;
     if dir.exists() && !admin_only(&dir)? {
-        // 일반 사용자가 미리 만들어 둔 폴더는 믿지 않는다.
-        std::fs::remove_dir_all(&dir)?;
+        return Err(Error::failed(
+            "shared_dir_untrusted",
+            "이 앱의 관리자 폴더를 일반 사용자가 고칠 수 있어 쓰지 않았습니다.",
+        ));
     }
     let security = Security::parse(ADMIN_ONLY)?;
     if !dir.exists() {
@@ -160,14 +170,15 @@ fn write_protected(text: &str) -> Result<()> {
         unsafe { CreateDirectoryW(PCWSTR(path.as_ptr()), Some(&attributes)) }?;
     }
     // 새 파일의 소유자는 승인한 사용자일 수 있어, 관리자 그룹으로 바꾼 뒤에 내용을 쓴다.
-    let new = dir.join("protected.json.new");
+    let new = dir.join(format!("{name}.new"));
     std::fs::write(&new, "")?;
     let path = wide(new.as_os_str());
     let parts = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
     unsafe { SetFileSecurityW(PCWSTR(path.as_ptr()), parts, security.0) }.ok()?;
-    std::fs::write(&new, text)?;
-    std::fs::rename(new, dir.join("protected.json"))?;
-    Ok(())
+    std::fs::write(&new, contents)?;
+    let path = dir.join(name);
+    std::fs::rename(new, &path)?;
+    Ok(path)
 }
 
 struct Security(PSECURITY_DESCRIPTOR);
