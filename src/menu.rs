@@ -5,6 +5,7 @@ use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use inquire::ui::{RenderConfig, Styled};
 use inquire::validator::Validation;
 use inquire::{Confirm, InquireError, MultiSelect, Select, Text};
 use unicode_normalization::UnicodeNormalization;
@@ -121,6 +122,13 @@ pub fn run() -> ExitCode {
         );
         return ExitCode::from(Kind::Usage as u8);
     }
+    // 설정을 직접 주면 inquire가 NO_COLOR를 보지 않아 여기서 가린다.
+    let theme = if std::env::var_os("NO_COLOR").is_some() {
+        RenderConfig::empty()
+    } else {
+        RenderConfig::default_colored()
+    };
+    inquire::set_global_render_config(theme.with_canceled_prompt_indicator(Styled::new("(취소)")));
     match first_run().and_then(|()| main_menu()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.code == INTERRUPTED => ExitCode::from(130),
