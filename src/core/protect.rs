@@ -121,7 +121,7 @@ pub fn load() -> Result<List> {
     })
 }
 
-/// 사람만 메뉴에서 부른다. 매번 관리자 인증을 새로 받는다.
+/// 사람이 쓰는 화면에서만 부른다. 매번 관리자 인증을 새로 받는다.
 pub fn save(items: Vec<Item>) -> Result<()> {
     let stored = Stored {
         protected: merge(items),
@@ -161,7 +161,9 @@ pub fn hits(change: &Change, undo: bool) -> Result<Vec<Item>> {
             "protected_list_untrusted",
             "보호 목록 파일을 믿을 수 없어 막는 변경을 모두 거절합니다.",
         )
-        .next("사람이 앱 메뉴의 설정 > 보호 목록에서 다시 등록해야 합니다."));
+        .next(
+            "보호 목록은 사람이 화면에서 다시 등록해야 합니다. 등록 화면(GUI)은 아직 없습니다.",
+        ));
     }
     let listeners = platform::listeners().items;
     let mut hits = list.protected;
@@ -201,7 +203,7 @@ pub fn guard(change: &Change, undo: bool, via: Via, typed: Option<&str>) -> Resu
             "protected_target",
             format!("보호 대상이 막힐 수 있어 명령으로 할 수 없습니다: {names}"),
         )
-        .next("사람이 앱 메뉴에서 직접 해야 합니다.")),
+        .next("사람이 화면에서 직접 해야 합니다. 화면(GUI)은 아직 없습니다.")),
         Via::Menu if typed == Some(first.label().as_str()) => Ok(()),
         Via::Menu => Err(Error::new(
             Kind::Protected,

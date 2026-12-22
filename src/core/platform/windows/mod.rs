@@ -5,6 +5,7 @@ mod net;
 mod rules;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use chrono::{DateTime, Local, TimeDelta};
 use serde::Serialize;
@@ -16,12 +17,29 @@ use crate::core::model::*;
 use crate::core::protect::Item;
 use admin::Task;
 use firewall::{ALL_PROFILES, Firewall, mask};
-use rules::{ANY, Match, Own, Rule, TCP, UDP, Wish};
+use rules::{ANY, Match, Own, Rule, Rules, TCP, UDP, Wish};
 
-pub use admin::{elevated, only_admin_writes, shared_dir};
-pub use boot::clean as clean_temporary;
+pub use admin::{only_admin_writes, shared_dir};
 
 pub const NAME: &str = "windows";
+
+/// 관리자로 다시 뜰 때만 쓰는 숨은 인자
+const ELEVATED: &str = "__elevated";
+/// 부팅 때 예약 작업이 쓰는 숨은 인자
+const CLEAN: &str = "__clean-temporary";
+
+/// 숨은 인자로 떴으면 그 일만 하고 종료 코드를 낸다.
+/// 관리자 작업과 예약 작업은 지금 실행 파일을 다시 부르므로, 이 기능을 쓰는 실행 파일은 `main`에서 맨 먼저 불러야 한다.
+pub fn run_hidden() -> Option<ExitCode> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    let done = match args[..] {
+        [ELEVATED, order] => admin::elevated(order),
+        [CLEAN] => boot::clean(),
+        _ => return None,
+    };
+    Some(done.map_or_else(|e| ExitCode::from(e.kind as u8), |()| ExitCode::SUCCESS))
+}
 
 const PROFILES: [Profile; 3] = [Profile::Domain, Profile::Private, Profile::Public];
 
@@ -68,14 +86,22 @@ pub fn listeners() -> Section<Listener> {
 }
 
 pub fn ports(_with_pf: bool, _via: Via) -> Result<Ports> {
-    let rules = Firewall::open()?
-        .rules()?
+    let shown = [
+        "name",
+        "direction",
+        "enabled",
+        "action",
+        "protocol",
+        "local_ports",
+    ];
+    let (rules, unread) = Firewall::open()?.rules()?.enabled_with(&shown);
+    let rules = rules
         .into_iter()
-        .filter(|r| r.enabled && !r.all_ports())
+        .filter(|r| !r.all_ports())
         .filter_map(|r| {
             Some(PortRule {
                 protocol: r.proto()?,
-                blocks: !r.allow,
+                blocks: !r.allow?,
                 own: r.own(),
                 keep: !rules::temporary(&r.name),
                 port: r.ports,
@@ -84,7 +110,7 @@ pub fn ports(_with_pf: bool, _via: Via) -> Result<Ports> {
         })
         .collect();
     Ok(Ports {
-        rules: Section::new(rules, None),
+        rules: Section::with_unread(rules, unread),
         listeners: listeners(),
     })
 }
@@ -135,8 +161,9 @@ pub fn diagnose(port: u16, _with_pf: bool, _via: Via) -> Result<Diagnosis> {
     };
     let find = |allow: bool, wanted: Match| -> Vec<&Rule> {
         rules
+            .list
             .iter()
-            .filter(|r| r.allow == allow)
+            .filter(|r| r.may_be(allow))
             .filter(|r| {
                 targets.iter().any(|(protocol, program)| {
                     r.matches(port, *protocol, *program, active) == wanted
@@ -145,6 +172,15 @@ pub fn diagnose(port: u16, _with_pf: bool, _via: Via) -> Result<Diagnosis> {
             .collect()
     };
     let names = |found: &[&Rule]| found.iter().map(|r| r.name.clone()).collect();
+    let unsure = |name, found: &[&Rule]| {
+        let unread = !rules.skipped.is_empty() || found.iter().any(|r| !r.unread.is_empty());
+        let reason = if unread {
+            "unreadable_rules"
+        } else {
+            "conditional_rules"
+        };
+        Check::new(name, CheckState::NotChecked, Some(reason)).sources(names(found))
+    };
 
     let blocking = find(false, Match::Yes);
     let maybe = find(false, Match::Maybe);
@@ -153,13 +189,8 @@ pub fn diagnose(port: u16, _with_pf: bool, _via: Via) -> Result<Diagnosis> {
             Check::new("block_rule", CheckState::Blocked, None).sources(names(&blocking));
         check.rules = blocking.iter().map(|r| r.id()).collect();
         check
-    } else if !maybe.is_empty() {
-        Check::new(
-            "block_rule",
-            CheckState::NotChecked,
-            Some("conditional_rules"),
-        )
-        .sources(names(&maybe))
+    } else if !maybe.is_empty() || !rules.skipped.is_empty() {
+        unsure("block_rule", &maybe)
     } else {
         Check::new("block_rule", CheckState::Ok, None)
     });
@@ -170,13 +201,8 @@ pub fn diagnose(port: u16, _with_pf: bool, _via: Via) -> Result<Diagnosis> {
         Check::new("allow_rule", CheckState::Ok, Some("allowed_by_default"))
     } else if !allowing.is_empty() {
         Check::new("allow_rule", CheckState::Ok, None).sources(names(&allowing))
-    } else if !maybe.is_empty() {
-        Check::new(
-            "allow_rule",
-            CheckState::NotChecked,
-            Some("conditional_rules"),
-        )
-        .sources(names(&maybe))
+    } else if !maybe.is_empty() || !rules.skipped.is_empty() {
+        unsure("allow_rule", &maybe)
     } else {
         Check::new("allow_rule", CheckState::Blocked, Some("no_allow_rule"))
     });
@@ -185,12 +211,14 @@ pub fn diagnose(port: u16, _with_pf: bool, _via: Via) -> Result<Diagnosis> {
 
 pub fn apps() -> Result<Section<App>> {
     let mut apps: Vec<App> = Vec::new();
-    for rule in Firewall::open()?.rules()? {
-        if !rule.enabled || rule.program.is_empty() || is_system_path(&rule.program) {
+    let shown = ["direction", "enabled", "action", "program"];
+    let (rules, unread) = Firewall::open()?.rules()?.enabled_with(&shown);
+    for rule in rules {
+        if rule.program.is_empty() || is_system_path(&rule.program) {
             continue;
         }
         // 차단 규칙이 허용 규칙보다 우선한다.
-        let state = if rule.allow {
+        let state = if rule.allow == Some(true) {
             AppState::Allowed
         } else {
             AppState::Blocked
@@ -211,7 +239,7 @@ pub fn apps() -> Result<Section<App>> {
         }
     }
     apps.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Section::new(apps, None))
+    Ok(Section::with_unread(apps, unread))
 }
 
 /// 켜면 새로 막히는 보호 대상. 허용 규칙이 분명히 있는 것만 뺀다.
@@ -223,14 +251,18 @@ pub fn cut_by_firewall_on(
     let Some((profile, rules)) = profile.and_then(|p| {
         let firewall = Firewall::open().ok()?;
         let usable = !firewall.blocks_all(p).ok()? && !firewall.group_policy();
-        usable.then(|| Some((mask(p), firewall.rules().ok()?)))?
+        usable.then(|| Some((mask(p), complete(firewall.rules().ok()?).ok()?)))?
     }) else {
         return items;
     };
     let open = |port: u16, protocol: i32, program: Option<&str>| {
         let matches = |r: &Rule| r.matches(port, protocol, program, profile);
-        rules.iter().any(|r| r.allow && matches(r) == Match::Yes)
-            && !rules.iter().any(|r| !r.allow && matches(r) != Match::No)
+        rules
+            .iter()
+            .any(|r| r.may_be(true) && matches(r) == Match::Yes)
+            && !rules
+                .iter()
+                .any(|r| r.may_be(false) && matches(r) != Match::No)
     };
     items.retain(|item| match item {
         Item::Port { port, .. } => {
@@ -284,6 +316,18 @@ pub fn resolve(change: Change) -> Result<Change> {
         }
         other => other,
     })
+}
+
+/// 바꾸기 전에는 규칙을 빠짐없이 읽어야 한다. 이 앱의 규칙은 속성까지 모두 읽어야 한다.
+fn complete(rules: Rules) -> Result<Vec<Rule>> {
+    let unread = rules.list.iter().filter(|r| r.own() || r.lacks(&["name"]));
+    if rules.skipped.is_empty() && unread.flat_map(|r| &r.unread).next().is_none() {
+        return Ok(rules.list);
+    }
+    Err(Error::failed(
+        "unreadable_rules",
+        "읽지 못한 방화벽 규칙이 있어 바꾸지 않았습니다.",
+    ))
 }
 
 /// 이 앱이 그 포트나 프로그램에 넣은 규칙
@@ -341,7 +385,7 @@ pub fn read_state(change: &Change) -> Result<State> {
             }
             State::Toggle { enabled: states[0] }
         }
-        _ => own_state(change, &own_rules(&firewall.rules()?, change)),
+        _ => own_state(change, &own_rules(&complete(firewall.rules()?)?, change)),
     })
 }
 
@@ -361,21 +405,19 @@ pub fn wanted(change: &Change, keep: bool, record: u64) -> Result<State> {
     };
     let firewall = Firewall::open()?;
     let current = firewall.current()?;
-    let rules = firewall.rules()?;
+    let rules = complete(firewall.rules()?)?;
     let others = |allow: bool, protocol: i32| {
         rules.iter().filter(move |r| {
             r.enabled
                 && !r.own()
-                && r.allow == allow
+                && r.may_be(allow)
                 && r.profiles & current != 0
                 && match change {
                     Change::PortOpen { port, .. } | Change::PortClose { port, .. } => {
                         r.program.is_empty()
                             && r.matches(*port, protocol, None, current) != Match::No
                     }
-                    Change::AppAllow { path } | Change::AppBlock { path } => {
-                        r.program.eq_ignore_ascii_case(path)
-                    }
+                    Change::AppAllow { path } | Change::AppBlock { path } => r.may_be_for(path),
                     _ => false,
                 }
         })
@@ -392,7 +434,7 @@ pub fn wanted(change: &Change, keep: bool, record: u64) -> Result<State> {
                 "blocked_by_other_rule",
                 "다른 프로그램이 넣은 차단 규칙이 있어 허용 규칙을 더하지 않았습니다.",
             )
-            .next("앱 메뉴의 원인 찾기에서 차단 규칙을 끄세요.")
+            .next("윈도우 방화벽 설정에서 그 차단 규칙을 확인하세요. 이 앱에서 끄는 화면(GUI)은 아직 없습니다.")
             .details(serde_json::to_value(blocking)?));
         }
     }
@@ -470,7 +512,7 @@ fn set_as_admin(set: &Set) -> Result<()> {
         firewall.add(rule, port, program)?;
     }
     for rule in from.iter().filter(|r| !to.contains(r)) {
-        firewall.remove(&decode(rule)?)?;
+        firewall.remove(&decode(rule)?.name)?;
     }
     Ok(())
 }

@@ -13,8 +13,8 @@ use windows::core::BSTR;
 
 use super::admin::write_shared;
 use super::firewall::Firewall;
-use super::rules::Rule;
-use crate::core::error::Result;
+use super::rules;
+use crate::core::error::{Error, Result};
 
 const TASK: &str = "hossam-firewall-clean-temporary";
 /// 관리자와 시스템만 바꾸고 일반 사용자는 보기만 한다.
@@ -60,10 +60,15 @@ pub fn clean() -> Result<()> {
 fn remove_temporary() -> Result<()> {
     let firewall = Firewall::open()?;
     let rules = firewall.rules()?;
-    for own in rules.iter().filter_map(Rule::as_own) {
-        if own.temporary() {
-            firewall.remove(&own)?;
-        }
+    for rule in rules.list.iter().filter(|r| rules::temporary(&r.name)) {
+        firewall.remove(&rule.name)?;
+    }
+    // 이름을 못 읽은 규칙이 임시 규칙일 수 있어 작업을 남기고 다음 부팅 때 다시 본다.
+    if !rules.skipped.is_empty() || rules.list.iter().any(|r| r.lacks(&["name"])) {
+        return Err(Error::failed(
+            "unreadable_rules",
+            "읽지 못한 방화벽 규칙이 있습니다.",
+        ));
     }
     Ok(())
 }
@@ -81,7 +86,7 @@ fn folder() -> Result<ITaskFolder> {
 /// 기본값대로면 배터리로 켰을 때 돌지 않으므로 전원 조건을 끈다.
 fn task_xml(program: &str) -> String {
     let program = program.replace('&', "&amp;").replace('<', "&lt;");
-    let argument = crate::CLEAN;
+    let argument = super::CLEAN;
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">

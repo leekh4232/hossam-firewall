@@ -1,6 +1,6 @@
 //! 방화벽 규칙이 어떤 접속에 맞는지 가리는 계산. 방화벽을 부르지 않는다.
 
-use crate::core::model::{Proto, RuleId};
+use crate::core::model::{Proto, RuleId, Unread};
 
 pub const TCP: i32 = 6;
 pub const UDP: i32 = 17;
@@ -15,12 +15,33 @@ pub fn temporary(name: &str) -> bool {
     name.starts_with(TEMPORARY)
 }
 
+/// 들어오는 규칙 전체와, 통째로 못 읽은 규칙
+pub struct Rules {
+    pub list: Vec<Rule>,
+    pub skipped: Vec<Unread>,
+}
+
+impl Rules {
+    /// 켜진 규칙 가운데 `fields`를 모두 읽은 것과, 못 읽은 속성
+    pub fn enabled_with(self, fields: &[&str]) -> (Vec<Rule>, Vec<Unread>) {
+        let (lacking, known): (Vec<_>, Vec<_>) = self
+            .list
+            .into_iter()
+            .filter(|r| r.enabled)
+            .partition(|r| r.lacks(fields));
+        let mut unread = self.skipped;
+        unread.extend(lacking.into_iter().flat_map(|r| r.unread));
+        (known, unread)
+    }
+}
+
 /// 들어오는 연결 규칙
 #[derive(Clone, Debug)]
 pub struct Rule {
     pub name: String,
     pub enabled: bool,
-    pub allow: bool,
+    /// 허용인지 차단인지 못 읽었으면 없음
+    pub allow: Option<bool>,
     pub protocol: i32,
     /// 비었거나 `*`면 모든 포트
     pub ports: String,
@@ -29,6 +50,8 @@ pub struct Rule {
     pub profiles: i32,
     /// 원격 주소나 서비스처럼 이 앱이 견주지 않는 조건이 더 있음
     pub conditional: bool,
+    /// 못 읽은 속성. 그 속성의 값은 가장 넓게 잡아 둔 것이다.
+    pub unread: Vec<Unread>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -54,12 +77,29 @@ impl Rule {
     }
 
     pub fn as_own(&self) -> Option<Own> {
-        self.own().then(|| Own {
-            name: self.name.clone(),
-            allow: self.allow,
+        Some(Own {
+            name: self.own().then(|| self.name.clone())?,
+            allow: self.allow?,
             protocol: self.protocol,
             profiles: self.profiles,
         })
+    }
+
+    pub fn lacks(&self, fields: &[&str]) -> bool {
+        self.unread.iter().any(|u| fields.contains(&u.field))
+    }
+
+    /// 허용(차단) 규칙이거나, 어느 쪽인지 못 읽어 그럴 수 있음
+    pub fn may_be(&self, allow: bool) -> bool {
+        self.allow.is_none_or(|a| a == allow)
+    }
+
+    pub fn may_be_for(&self, program: &str) -> bool {
+        self.program.eq_ignore_ascii_case(program) || self.lacks(&["program"])
+    }
+
+    pub fn is_block_in(&self, ids: &[RuleId]) -> bool {
+        self.allow == Some(false) && self.unread.is_empty() && ids.contains(&self.id())
     }
 
     pub fn all_ports(&self) -> bool {
@@ -91,7 +131,7 @@ impl Rule {
         };
         match (by_port, by_program) {
             (Match::No, _) | (_, Match::No) => Match::No,
-            (Match::Yes, Match::Yes) if !self.conditional => Match::Yes,
+            (Match::Yes, Match::Yes) if !self.conditional && self.unread.is_empty() => Match::Yes,
             _ => Match::Maybe,
         }
     }
@@ -207,12 +247,13 @@ mod tests {
         Rule {
             name: "예시 규칙".into(),
             enabled: true,
-            allow: false,
+            allow: Some(false),
             protocol: TCP,
             ports: ports.into(),
             program: program.into(),
             profiles: 2,
             conditional: false,
+            unread: vec![],
         }
     }
 
@@ -233,6 +274,27 @@ mod tests {
         let mut conditional = rule("80", "");
         conditional.conditional = true;
         assert_eq!(conditional.matches(80, TCP, None, 2), Match::Maybe);
+    }
+
+    #[test]
+    fn unread_values_are_never_taken_as_a_match() {
+        let unread = |field| Unread {
+            rule: "예시 규칙".into(),
+            field,
+            reason: "예시 오류".into(),
+        };
+        let mut broken = rule("", "");
+        broken.unread.push(unread("local_ports"));
+        assert_eq!(broken.matches(80, TCP, None, 2), Match::Maybe);
+        assert_eq!(broken.matches(80, UDP, None, 2), Match::No);
+
+        let rules = Rules {
+            list: vec![rule("80", ""), broken],
+            skipped: vec![unread("rule")],
+        };
+        let (known, missing) = rules.enabled_with(&["local_ports"]);
+        assert_eq!(known.len(), 1);
+        assert_eq!(missing, [unread("rule"), unread("local_ports")]);
     }
 
     #[test]

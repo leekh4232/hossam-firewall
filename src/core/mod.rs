@@ -1,4 +1,4 @@
-//! 핵심 기능. 메뉴와 명령이 똑같이 부르며 화면과 출력 형식은 모른다.
+//! 핵심 기능. 명령과 화면이 똑같이 부르며 화면과 출력 형식은 모른다.
 
 pub mod error;
 pub mod history;
@@ -65,7 +65,7 @@ pub fn warnings() -> Vec<&'static str> {
     }
 }
 
-/// 이 변경으로 막히는 보호 대상. 메뉴가 다시 입력을 받을지 정할 때 쓴다.
+/// 이 변경으로 막히는 보호 대상. 사람이 쓰는 화면이 다시 입력을 받을지 정할 때 쓴다.
 pub fn protected_hits(change: &Change) -> Result<Vec<Item>> {
     let plan = plan(change)?;
     protect::hits(&plan.change, plan.undone.is_some())

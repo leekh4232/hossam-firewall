@@ -2,16 +2,17 @@
 
 use std::process::ExitCode;
 
+use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
 
-use crate::core::error::{Error, Result};
-use crate::core::model::{Change, Profile, Proto, Via};
-use crate::core::{self, Request, platform, protect};
+use hossam_firewall::core::error::{Error, Result};
+use hossam_firewall::core::model::{Change, Profile, Proto, Via};
+use hossam_firewall::core::{self, Request, platform, protect};
 
-/// macOS·Windows 방화벽 상태를 보고 관리함. 인자 없이 실행하면 메뉴가 나옴
+/// macOS·Windows 방화벽 상태를 보고 관리함
 #[derive(Parser)]
-#[command(name = "hossam-firewall", version)]
+#[command(name = "hossam-firewall", version, arg_required_else_help = true)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -122,7 +123,7 @@ enum FirewallCommand {
 
 #[derive(Subcommand)]
 enum ProtectCommand {
-    /// 보호 목록. 바꾸는 일은 메뉴에서 사람만 할 수 있음
+    /// 보호 목록. 명령으로는 바꿀 수 없음
     List,
 }
 
@@ -133,6 +134,13 @@ pub fn run() -> ExitCode {
         Err(e) if !e.use_stderr() => {
             // --help와 --version
             let _ = e.print();
+            return ExitCode::SUCCESS;
+        }
+        Err(e)
+            if e.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+                && std::env::args_os().len() == 1 =>
+        {
+            print!("{e}");
             return ExitCode::SUCCESS;
         }
         Err(e) => {

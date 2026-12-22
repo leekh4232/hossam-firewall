@@ -81,7 +81,7 @@ pub fn run(task: Task) -> Result<()> {
 
 fn launch(hex: &str) -> Result<u32> {
     let program = wide(std::env::current_exe()?.as_os_str());
-    let arguments = wide(format!("{} {hex}", crate::ELEVATED).as_ref());
+    let arguments = wide(format!("{} {hex}", super::ELEVATED).as_ref());
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,

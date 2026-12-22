@@ -206,6 +206,18 @@ pub struct Section<T> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
     pub items: Vec<T>,
+    /// 읽지 못한 규칙 속성
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_checked: Vec<Unread>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct Unread {
+    /// 규칙 이름. 이름도 못 읽었으면 비어 있음
+    pub rule: String,
+    /// 못 읽은 속성. 규칙을 통째로 못 읽었으면 `rule`
+    pub field: &'static str,
+    pub reason: String,
 }
 
 impl<T> Section<T> {
@@ -217,6 +229,14 @@ impl<T> Section<T> {
             },
             reason: missing,
             items,
+            not_checked: Vec::new(),
+        }
+    }
+
+    pub fn with_unread(items: Vec<T>, unread: Vec<Unread>) -> Self {
+        Self {
+            not_checked: unread.clone(),
+            ..Self::new(items, (!unread.is_empty()).then_some("unreadable_rules"))
         }
     }
 }
