@@ -251,7 +251,7 @@ fn rule_cuts(item: &Item, rule: &RuleId, listeners: &[Listener]) -> bool {
     }
     match rule.ports.parse() {
         Ok(port) => port_cuts(item, port, listeners),
-        // 범위나 전체 포트 규칙은 막히는 것으로 다룬다.
+        // 범위, 이름(`Teredo` 등), 전체 포트 규칙은 막히는 것으로 다룬다.
         Err(_) => true,
     }
 }
@@ -316,6 +316,20 @@ mod tests {
         assert!(port_cuts(&remote, 7000, &listeners));
         assert!(!port_cuts(&remote, 8080, &listeners));
         assert!(port_cuts(&port(22), 22, &[]));
+    }
+
+    #[test]
+    fn disabling_a_rule_without_one_port_number_counts_as_a_cut() {
+        let rule = |ports: &str| RuleId {
+            name: "예시 규칙".into(),
+            program: String::new(),
+            protocol: 6,
+            ports: ports.into(),
+        };
+        assert!(!rule_cuts(&port(22), &rule("80"), &[]));
+        for ports in ["", "20-30", "Teredo", "RPC-EPMap"] {
+            assert!(rule_cuts(&port(22), &rule(ports), &[]));
+        }
     }
 
     #[test]

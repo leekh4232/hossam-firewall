@@ -8,7 +8,7 @@ use windows::Win32::System::Ole::IEnumVARIANT;
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{BSTR, IUnknown, Interface};
 
-use super::rules::{ANY, Own, Rule, Rules, TCP, UDP};
+use super::rules::{ANY, Own, Rule, Rules, TCP, UDP, tidy_ports};
 use crate::core::error::{Error, Result};
 use crate::core::model::{Profile, RuleId, Unread};
 
@@ -199,7 +199,7 @@ fn describe(rule: &INetFwRule) -> Rule {
         let has_ports = matches!(protocol, TCP | UDP);
         let mut ports = |field, get: &dyn Fn() -> windows::core::Result<BSTR>| {
             if has_ports {
-                text(&mut unread, field, get())
+                tidy_ports(&text(&mut unread, field, get()))
             } else {
                 String::new()
             }

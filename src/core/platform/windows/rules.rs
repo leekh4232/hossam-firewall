@@ -43,7 +43,7 @@ pub struct Rule {
     /// 허용인지 차단인지 못 읽었으면 없음
     pub allow: Option<bool>,
     pub protocol: i32,
-    /// 비었거나 `*`면 모든 포트
+    /// 번호, 범위, `Teredo` 같은 이름을 쉼표로 이은 것. 비었거나 `*`면 모든 포트
     pub ports: String,
     /// 비었으면 모든 프로그램
     pub program: String,
@@ -137,13 +137,23 @@ impl Rule {
     }
 }
 
-/// `80,443,5000-5010` 형식. `RPC` 같은 낱말은 포트를 알 수 없다.
+/// 방화벽은 이름으로 된 포트를 `Teredo,`처럼 쉼표를 붙여 낸다. 빈 칸을 빼고 다시 잇는다.
+pub fn tidy_ports(ports: &str) -> String {
+    let parts: Vec<_> = ports
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    parts.join(",")
+}
+
+/// `80,443,5000-5010` 형식. `RPC` 같은 이름은 포트 번호를 알 수 없다.
 fn match_ports(ports: &str, port: u16) -> Match {
     if ports.is_empty() || ports == "*" {
         return Match::Yes;
     }
     let mut result = Match::No;
-    for part in ports.split(',').map(str::trim) {
+    for part in ports.split(',') {
         let (from, to) = part.split_once('-').unwrap_or((part, part));
         match (from.parse::<u16>(), to.parse::<u16>()) {
             (Ok(from), Ok(to)) if (from..=to).contains(&port) => return Match::Yes,
@@ -274,6 +284,19 @@ mod tests {
         let mut conditional = rule("80", "");
         conditional.conditional = true;
         assert_eq!(conditional.matches(80, TCP, None, 2), Match::Maybe);
+    }
+
+    #[test]
+    fn named_ports_are_not_numbers() {
+        assert_eq!(tidy_ports("Ply2Disc,"), "Ply2Disc");
+        assert_eq!(tidy_ports("80, 5000-5010,"), "80,5000-5010");
+        assert_eq!(tidy_ports("*"), "*");
+        for name in ["Ply2Disc", "IPHTTPS", "Teredo", "RPC", "RPC-EPMap", "mDNS"] {
+            assert_eq!(rule(name, "").matches(443, TCP, None, 2), Match::Maybe);
+        }
+        let mixed = rule("80,RPC-EPMap", "");
+        assert_eq!(mixed.matches(80, TCP, None, 2), Match::Yes);
+        assert_eq!(mixed.matches(135, TCP, None, 2), Match::Maybe);
     }
 
     #[test]
