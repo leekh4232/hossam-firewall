@@ -58,6 +58,7 @@ button,input{font:inherit;color:inherit}
 .head p{margin:0;color:var(--sub);font-size:13px}
 .head button:first-of-type{margin-left:auto}
 .pane h2{margin:20px 0 6px;font-size:14px}
+.pane h3{margin:14px 0 4px;color:var(--sub);font-size:13px}
 .sub{color:var(--sub)}
 .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
 .ok,.warn,.bad{font-weight:600}

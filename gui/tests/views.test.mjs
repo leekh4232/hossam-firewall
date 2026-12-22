@@ -184,6 +184,31 @@ test("보호 목록을 등록하기 전에만 첫 실행 화면이 나온다", (
   assert.match(clean(views.root(s)), /등록 안 함/);
 });
 
+test("연결을 기다리는 포트를 프로그램을 아는지로 나눈다", () => {
+  for (const page of ["status", "find", "ports"]) {
+    const s = example("windows", { page });
+    const { waiting } = s.view.firewall.Ok;
+    const [known] = waiting.items;
+    const row = (port, program) => ({ ...known, port, program });
+    const sections = () => {
+      const text = clean(views.root(s));
+      return text
+        .split("<h3>")
+        .slice(1)
+        .map((part) => [part.split("</h3>")[0], [...part.matchAll(/<tr><td>(\d+)<\/td>/g)].map((m) => m[1])]);
+    };
+    waiting.items = [row(5001, null), row(5002, known.program), row(5003, null), row(5004, known.program)];
+    assert.deepEqual(sections(), [
+      ["확인 가능한 프로그램 2개", ["5002", "5004"]],
+      ["알 수 없는 프로그램 2개", ["5001", "5003"]],
+    ], page);
+    waiting.items = [row(5001, null)];
+    assert.deepEqual(sections(), [["알 수 없는 프로그램 1개", ["5001"]]], page);
+    waiting.items = [];
+    assert.deepEqual(sections(), [], page);
+  }
+});
+
 test("다른 프로그램이 정한 이름은 이스케이프한다", () => {
   const s = example("windows", { page: "apps" });
   s.view.firewall.Ok.apps.items[0].name = '<img src=x onerror="1">';

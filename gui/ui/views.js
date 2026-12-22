@@ -225,9 +225,20 @@ function macRows(status, { pf_read_at }) {
   ];
 }
 
+/** 연결을 기다리는 포트를 프로그램을 아는 것과 모르는 것으로 나눈 표. 빈 섹션은 뺀다. */
+function waitingSections(items, heads, cells) {
+  const sections = [
+    ["확인 가능한 프로그램", items.filter((w) => w.program)],
+    ["알 수 없는 프로그램", items.filter((w) => !w.program)],
+  ];
+  return sections.map(
+    ([name, found]) => found.length > 0 && html`<h3>${name} ${found.length}개</h3>${table(heads, found.map(cells))}`,
+  );
+}
+
 function waitingTable(s, waiting, closable) {
   const heads = ["포트", "프로토콜", "받는 주소", "프로그램", "바깥 접속", ""];
-  const rows = waiting.items.map((w) => [
+  const cells = (w) => [
     w.port,
     PROTOCOLS[w.protocol],
     address(w),
@@ -237,7 +248,7 @@ function waitingTable(s, waiting, closable) {
       (isBlocked(w)
         ? button("원인 보기", "diagnose", { port: w.port, protocol: w.protocol })
         : closable && button("닫기", "port", { op: "close", port: w.port, protocol: w.protocol })),
-  ]);
+  ];
   return html`${
     waiting.state !== "ok" &&
     html`<p class="sub">${
@@ -245,7 +256,7 @@ function waitingTable(s, waiting, closable) {
         ? "다른 사용자나 시스템의 프로그램은 포트 규칙을 읽은 뒤에 보입니다."
         : "연결을 기다리는 포트를 읽지 못했습니다."
     }</p>`
-  }${rows.length > 0 ? table(heads, rows) : html`<p>연결을 기다리는 프로그램이 없습니다.</p>`}`;
+  }${waiting.items.length > 0 ? waitingSections(waiting.items, heads, cells) : html`<p>연결을 기다리는 프로그램이 없습니다.</p>`}`;
 }
 
 const programName = (w) => (w.program ? baseName(w.program) : "알 수 없는 프로그램");
@@ -262,15 +273,16 @@ ${error && html`<p class="bad" role="alert">${error}</p>`}${result ? findResult(
 }
 
 function findList(s) {
-  const rows = firewall(s).waiting.items.map((w) => [
+  const { items } = firewall(s).waiting;
+  const cells = (w) => [
     w.port,
     PROTOCOLS[w.protocol],
     programName(w),
     button("검사", "diagnose", { port: w.port, protocol: w.protocol }),
-  ]);
+  ];
   return (
-    rows.length > 0 &&
-    html`<h2>연결을 기다리는 포트에서 고르기</h2>${table(["포트", "프로토콜", "프로그램", ""], rows)}`
+    items.length > 0 &&
+    html`<h2>연결을 기다리는 포트에서 고르기</h2>${waitingSections(items, ["포트", "프로토콜", "프로그램", ""], cells)}`
   );
 }
 
