@@ -96,7 +96,7 @@ fn launch(hex: &str) -> Result<u32> {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         if let Err(e) = ShellExecuteExW(&mut info) {
             return Err(if e.code() == ERROR_CANCELLED.to_hresult() {
-                Error::auth("관리자 승인이 취소되었습니다.")
+                Error::auth_canceled()
             } else {
                 Error::auth(format!("관리자 승인 창을 띄우지 못했습니다: {e}"))
             });

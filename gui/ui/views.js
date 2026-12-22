@@ -594,6 +594,10 @@ ${actions(button("닫기", "close", { disabled: true }))}`;
 function failed(d, s) {
   const { error } = d;
   const retry = button("다시 시도", "retry", { look: "main" });
+  if (error.code === "auth_canceled")
+    return html`${title("취소했습니다")}
+<p>${{ pf: "포트 규칙을 읽지 않았습니다.", save: "보호 목록은 바뀌지 않았습니다." }[d.kind] ?? `${josa(subject(d.change), "은/는")} 바뀌지 않았습니다.`}</p>
+${actions(close("닫기"), retry)}`;
   if (error.code === "auth_failed")
     return html`${title(d.kind === "pf" ? "읽지 못했습니다" : "바꾸지 못했습니다")}
 ${notice("bad", html`<strong>관리자 인증을 받지 못했습니다.</strong><br>${

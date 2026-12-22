@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as views from "../ui/views.js";
-import { address, conclusion, differences, josa, portText } from "../ui/words.js";
+import { address, conclusion, differences, josa, portText, recordState } from "../ui/words.js";
 
 const PAGES = ["status", "find", "ports", "apps", "firewall", "history", "protect"];
 const SERVER = { macos: "/Applications/예시서버.app", windows: "C:\\예시\\예시서버.exe" };
@@ -218,6 +218,18 @@ test("섹션은 처음에 펼쳐져 있고 접을 수 있다", () => {
   const folded = clean(views.root({ ...s, folded: ["known"] }));
   assert.match(folded, /id="fold-known"[^>]* aria-expanded="false"/);
   assert.match(folded, /<div id="waiting-known" hidden>/);
+});
+
+test("인증 취소는 실패로 보이지 않는다", () => {
+  const change = { action: "port_close", target: { port: 58080, protocol: "tcp" } };
+  const canceled = { stage: "failed", error: { code: "auth_canceled", message: "예시" } };
+  const show = (more) => clean(views.dialog(dialog(change, { ...canceled, ...more }), example("macos")));
+  assert.match(show({}), /취소했습니다.*58080번은 바뀌지 않았습니다/s);
+  assert.match(show({ kind: "pf" }), /포트 규칙을 읽지 않았습니다/);
+  assert.match(show({ kind: "save" }), /보호 목록은 바뀌지 않았습니다/);
+  assert.doesNotMatch(show({}), /관리자인지|못했습니다|class="notice/);
+  assert.match(show({ error: { code: "auth_failed", message: "예시" } }), /관리자 인증을 받지 못했습니다/);
+  assert.deepEqual(recordState({ status: "failed", error: "auth_canceled" }), ["sub", "인증을 취소함"]);
 });
 
 test("왼쪽 메뉴는 단추다", () => {

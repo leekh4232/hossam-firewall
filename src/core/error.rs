@@ -49,6 +49,16 @@ impl Error {
             .next("이 계정이 관리자인지 확인하고, 화면 앞에서 다시 시도하세요.")
     }
 
+    /// 사람이 인증 창에서 취소함. 종료 코드는 [`Error::auth`]와 같다.
+    pub fn auth_canceled() -> Self {
+        Self::new(
+            Kind::Auth,
+            "auth_canceled",
+            "관리자 인증 창에서 취소했습니다.",
+        )
+        .next("다시 하려면 인증 창에서 승인하세요.")
+    }
+
     pub fn next(mut self, next: impl Into<String>) -> Self {
         self.next = Some(next.into());
         self

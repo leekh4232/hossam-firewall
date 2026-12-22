@@ -18,13 +18,21 @@ input=$1; script=$2; shift 2
 printf '%s' "$input" | /bin/sh -c "$script" hossam-firewall "$@" 2>&1
 printf '\n@@exit %s\n' "$?""#;
 
+/// 인증 창에서 취소하면 `do shell script`가 내는 오류 -128 대신 [`CANCELED`]를 낸다.
+/// 암호가 틀린 것 같은 다른 오류는 잡지 않는다.
 const APPLESCRIPT: &str = r#"on run argv
 set c to "/bin/sh -c"
 repeat with a in rest of argv
 set c to c & " " & quoted form of (a as text)
 end repeat
-do shell script c with prompt (item 1 of argv) with administrator privileges without altering line endings
+try
+return do shell script c with prompt (item 1 of argv) with administrator privileges without altering line endings
+on error number -128
+return "@@canceled"
+end try
 end run"#;
+
+const CANCELED: &str = "@@canceled";
 
 pub struct Output {
     pub code: i32,
@@ -70,8 +78,11 @@ pub fn run(prompt: &str, script: &str, args: &[&str], input: &str) -> Result<Out
         Error::auth("60초 안에 관리자 인증을 받지 못했습니다.")
     })??;
     child.wait()?;
-    parse(&String::from_utf8_lossy(&bytes))
-        .ok_or_else(|| Error::auth("관리자 인증을 받지 못했습니다."))
+    let text = String::from_utf8_lossy(&bytes);
+    if text.trim_end() == CANCELED {
+        return Err(Error::auth_canceled());
+    }
+    parse(&text).ok_or_else(|| Error::auth("관리자 인증을 받지 못했습니다."))
 }
 
 fn parse(text: &str) -> Option<Output> {
@@ -91,6 +102,25 @@ mod tests {
         assert!(parse("").is_none());
         let done = parse("@@state temp/tcp \n\n@@exit 5\n").unwrap();
         assert_eq!((done.code, done.text.as_str()), (5, "@@state temp/tcp \n"));
+    }
+
+    /// 인증 창을 띄우는 줄을 오류로 바꿔, 취소만 따로 가려내는지 본다.
+    #[test]
+    fn only_cancel_is_told_apart() {
+        let output = |error: &str| {
+            let line = APPLESCRIPT
+                .lines()
+                .find(|l| l.contains("do shell script"))
+                .unwrap();
+            let script = APPLESCRIPT.replace(line, &format!("error number {error}"));
+            let out = Command::new("/usr/bin/osascript")
+                .args(["-e", &script, "예시"])
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
+        };
+        assert_eq!(output("-128"), CANCELED);
+        assert_eq!(output("-60007"), "");
     }
 
     /// 인증 없이 감싸개만 돌려 따옴표가 든 값이 그대로 전달되는지 본다.

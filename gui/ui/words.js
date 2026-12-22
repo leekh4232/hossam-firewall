@@ -145,6 +145,7 @@ export function recordState({ status, error }) {
     case "pending":
       return ["warn", "확인 필요(도중에 멈춤)"];
   }
+  if (error === "auth_canceled") return ["sub", "인증을 취소함"];
   return ["warn", error ? `실패(${RECORD_ERRORS[error] ?? error})` : "실패"];
 }
 
