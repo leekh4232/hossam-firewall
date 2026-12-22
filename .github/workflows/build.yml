@@ -18,7 +18,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -37,10 +37,25 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
           rustup default 1.100.1
 
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+      - name: 화면 글 시험
+        shell: bash
+        run: node --test gui/tests/*.test.mjs
+
       - run: cargo build --release --locked
+
+      # 서명하지 않음
+      - name: 앱 빌드
+        working-directory: gui
+        run: npx --yes @tauri-apps/cli@2.13.1 build ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }} -- --locked
+
+      # 산출물 올리기는 실행 권한을 지우므로 맥 앱은 먼저 압축함
+      - name: 맥 앱 압축
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent "target/release/bundle/macos/Hossam Firewall.app" "target/release/Hossam Firewall.zip"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -48,4 +63,12 @@ jobs:
           path: |
             target/release/hossam-firewall
             target/release/hossam-firewall.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hossam-firewall-gui-${{ matrix.name }}
+          path: |
+            target/release/Hossam Firewall.zip
+            target/release/hossam-firewall-gui.exe
           if-no-files-found: error

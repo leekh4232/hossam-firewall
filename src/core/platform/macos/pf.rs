@@ -1,8 +1,12 @@
 //! pf 규칙 읽기와 이 앱의 앵커 바꾸기
 
-use super::root::{self, Auth};
+use std::sync::Mutex;
+
+use chrono::{Local, SecondsFormat};
+
+use super::{listeners, root};
 use crate::core::error::{Error, Result};
-use crate::core::model::{PortRule, Proto, State, Via};
+use crate::core::model::{Listener, PortRule, Proto, State};
 use crate::core::{Goal, changed_elsewhere};
 
 const ANCHOR: &str = "com.apple/hossam-firewall";
@@ -127,7 +131,7 @@ pub const KEEP_FILES: [&str; 2] = [
     "/Library/LaunchDaemons/hossam-firewall.keep.plist",
 ];
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Pf {
     /// 읽지 못했으면 `None`
     pub enabled: Option<bool>,
@@ -156,13 +160,42 @@ pub struct PortSet {
     pub result: Result<Vec<&'static str>>,
 }
 
-/// pf 규칙과, 다른 사용자의 프로그램까지 넣은 연결 대기 목록(`lsof` 출력)
-pub fn read(via: Via) -> Result<(Pf, String)> {
+/// 관리자 권한으로 읽은 값
+#[derive(Clone)]
+pub struct Reading {
+    pub at: String,
+    pub pf: Pf,
+    /// 권한 없이는 안 보이는, 다른 사용자의 연결 대기. 포트를 바꾸면서 규칙만 읽었으면 없음
+    pub hidden: Option<Vec<Listener>>,
+}
+
+/// 읽을 때마다 인증이 필요해 마지막으로 읽은 값을 앱이 끝날 때까지 둔다.
+static LAST: Mutex<Option<Reading>> = Mutex::new(None);
+
+pub fn last() -> Option<Reading> {
+    LAST.lock().ok()?.clone()
+}
+
+fn remember(pf: Option<Pf>, hidden: Option<Vec<Listener>>) {
+    if let Ok(mut last) = LAST.lock() {
+        *last = pf.map(|pf| Reading {
+            at: Local::now().to_rfc3339_opts(SecondsFormat::Secs, false),
+            pf,
+            hidden,
+        });
+    }
+}
+
+pub fn read() -> Result<()> {
     let script = [PATHS, DUMP, READ].concat();
-    let text = root::run(Auth::from(via), "포트 규칙을 읽습니다.", &script, &[], "")?
+    let text = root::run("포트 규칙을 읽습니다.", &script, &[], "")?
         .ok("pf_read_failed", "포트 규칙을 읽지 못했습니다.")?;
-    let (dump, listeners) = text.split_once("@@listeners\n").unwrap_or((&text, ""));
-    Ok((parse_dump(dump), listeners.into()))
+    let (dump, lsof) = text.split_once("@@listeners\n").unwrap_or((&text, ""));
+    let visible = listeners::read();
+    let mut hidden = listeners::parse(lsof, listeners::program);
+    hidden.retain(|l| !visible.contains(l));
+    remember(Some(parse_dump(dump)), Some(hidden));
+    Ok(())
 }
 
 pub fn set_port(
@@ -171,7 +204,6 @@ pub fn set_port(
     open: bool,
     keep: bool,
     goal: &Goal,
-    via: Via,
 ) -> Result<PortSet> {
     let op = match (goal, open, keep) {
         (Goal::Restore { .. }, ..) => "set",
@@ -192,7 +224,6 @@ pub fn set_port(
     };
     let script = [PATHS, DUMP, SET].concat();
     let out = root::run(
-        Auth::from(via),
         &format!("{port}번 포트({})를 {verb}.", protocol.label()),
         &script,
         &[op, &port.to_string(), &protocols.join(" "), &want, &expect],
@@ -208,6 +239,11 @@ pub fn set_port(
         return Err(Error::failed("pf_failed", "pfctl 출력을 읽지 못했습니다."));
     };
     let after = states.next();
+    // 5는 아무것도 바꾸지 않은 것이다. 바꾸다 멈췄으면 전에 읽은 값을 믿지 않는다.
+    if out.code != 5 {
+        let pf = after.is_some().then(|| parse_dump(&out.text));
+        remember(pf, last().and_then(|r| r.hidden));
+    }
     let result = match (out.code, goal) {
         (5, Goal::Restore { expect, .. }) => Err(changed_elsewhere(expect, &before)),
         _ => {

@@ -1,0 +1,577 @@
+// 화면의 상태를 들고 핵심 기능을 부른다. 모양은 views.js, 말은 words.js에 있다.
+
+import * as views from "./views.js";
+import { actionName, baseName, differences, doneText, shortTime, toggleName } from "./words.js";
+
+const { invoke, Channel } = window.__TAURI__.core;
+const $ = (id) => document.getElementById(id);
+
+const SKIPPED = "protect-setup-skipped";
+/** 이보다 빨리 끝나면 「읽는 중」을 보이지 않아 화면이 깜빡이지 않는다. */
+const SLOW_MS = 300;
+const TOAST_MS = 5000;
+
+const s = {
+  platform: navigator.userAgent.includes("Windows") ? "windows" : "macos",
+  page: "status",
+  view: null,
+  readAt: null,
+  reading: null,
+  changed: [],
+  /** 다른 변경 때문에 하지 못한 대화상자 */
+  busy: null,
+  find: { port: "", result: null },
+  query: "",
+  skipped: localStorage.getItem(SKIPPED) === "yes",
+  setup: { open: false, chosen: [], extra: [] },
+};
+
+let dialog = null;
+let composing = false;
+/** 한글을 조합하는 동안 미룬 그리기가 있는지 */
+let delayed = false;
+
+// 그리기
+
+/** 한글을 조합하는 중에 입력 칸을 바꾸면 글자가 깨지므로 끝난 뒤에 그린다. */
+function draw(element, content) {
+  const active = element.contains(document.activeElement) ? document.activeElement : null;
+  const { id, selectionStart, selectionEnd } = active ?? {};
+  element.innerHTML = content;
+  const same = id && $(id);
+  if (!same) return;
+  same.focus();
+  if (same.type === "text" || same.type === "search") same.setSelectionRange(selectionStart, selectionEnd);
+}
+
+function render() {
+  if (composing) {
+    delayed = true;
+    return;
+  }
+  const scroll = document.querySelector(".pane, .first")?.scrollTop;
+  draw($("root"), views.root(s));
+  const pane = document.querySelector(".pane, .first");
+  if (scroll && pane) pane.scrollTop = scroll;
+}
+
+function renderDialog() {
+  const element = $("dialog");
+  if (!dialog) {
+    element.close();
+    element.innerHTML = "";
+    return;
+  }
+  if (composing) {
+    delayed = true;
+    return;
+  }
+  draw(element, views.dialog(dialog, s));
+  if (!element.open) element.showModal();
+}
+
+/** 입력 칸은 그대로 두고 바뀔 내용만 다시 그린다. */
+function renderPreview() {
+  const element = $("preview");
+  if (composing) delayed = true;
+  else if (element) draw(element, views.preview(dialog, s));
+}
+
+let toastTimer;
+function toast(content) {
+  clearTimeout(toastTimer);
+  $("toast").innerHTML = views.toast(content);
+  toastTimer = setTimeout(hideToast, TOAST_MS);
+}
+const hideToast = () => ($("toast").innerHTML = "");
+
+const clock = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+// 읽기
+
+let readNumber = 0;
+
+/** `own`이면 이 앱이 바꾼 직후라 달라진 값을 알리지 않는다. */
+async function read({ own = false } = {}) {
+  const number = ++readNumber;
+  const current = () => number === readNumber;
+  const reading = { step: 0, slow: !s.view };
+  s.reading = reading;
+  render();
+  const timer = setTimeout(() => {
+    reading.slow = true;
+    if (current()) render();
+  }, SLOW_MS);
+  const step = new Channel();
+  step.onmessage = () => {
+    reading.step += 1;
+    if (current() && !s.view) render();
+  };
+  let view;
+  try {
+    view = await invoke("read", { step });
+  } catch (error) {
+    view = failedView(error);
+  } finally {
+    clearTimeout(timer);
+  }
+  // 멈췄거나 더 새로 읽기 시작했으면 버린다.
+  if (!current()) return;
+  const [before, after] = [s.view?.firewall.Ok, view.firewall.Ok];
+  if (own) s.changed = [];
+  else if (before && after) s.changed = [...differences(before, after), ...s.changed];
+  Object.assign(s, { view, reading: null, readAt: clock() });
+  render();
+}
+
+function failedView(error) {
+  const failure = { Err: { code: "read_failed", message: "값을 읽지 못했습니다.", next: String(error) } };
+  return { platform: s.platform, firewall: failure, protect: failure, records: failure };
+}
+
+function stopReading() {
+  readNumber += 1;
+  s.reading = null;
+  render();
+}
+
+// 원인 찾기
+
+const parsePort = (text) => {
+  const port = /^\d{1,5}$/.test(text.trim()) ? Number(text) : 0;
+  return port >= 1 && port <= 65535 ? port : null;
+};
+const BAD_PORT = "1부터 65535 사이의 번호를 입력하세요.";
+
+async function diagnose(text) {
+  const port = parsePort(text);
+  s.page = "find";
+  s.find = { port: text, result: null, busy: port !== null, error: port === null && BAD_PORT };
+  render();
+  if (port === null) return;
+  const find = s.find;
+  try {
+    find.result = await invoke("diagnose", { port });
+    find.at = clock();
+  } catch (error) {
+    find.error = error.message ?? String(error);
+  }
+  find.busy = false;
+  if (s.find === find) render();
+}
+
+// 확인 대화상자
+
+const isConfirming = () => dialog?.kind === "change" && dialog.stage === "confirm";
+const isWaiting = () => ["waiting", "applying"].includes(dialog?.stage);
+
+function openChange(change, options = {}) {
+  dialog = { kind: "change", stage: "confirm", change, keep: false, typed: "", ...options };
+  dialog.title ??= actionName(change);
+  if (change.target.port !== undefined) syncPort();
+  hideToast();
+  renderDialog();
+  refreshPreview();
+}
+
+function openPort({ op, port = "", protocol = "both", keep }) {
+  openChange(
+    { action: `port_${op}`, target: { port: parsePort(port) ?? 0, protocol } },
+    { port, keep: keep === "true", title: op === "open" ? "포트 열기" : "포트 닫기" },
+  );
+}
+
+/** 윈도우에서 「계속」으로 닫은 포트는 차단 규칙을 되살릴 수 없어 「계속」으로만 연다(G14). */
+function syncPort() {
+  const { change, port } = dialog;
+  const { target } = change;
+  target.port = parsePort(port) ?? 0;
+  const keptBlock = (rule) =>
+    rule.own &&
+    rule.blocks &&
+    rule.keep &&
+    rule.port === String(target.port) &&
+    (target.protocol === "both" || rule.protocol === target.protocol);
+  dialog.locked =
+    s.view.platform === "windows" && change.action === "port_open" && s.view.firewall.Ok.rules.items.some(keptBlock);
+  if (dialog.locked) dialog.keep = true;
+}
+
+/** 핵심 기능에 바뀔 내용을 묻는다. 그 사이 대화상자가 바뀌었으면 버리고 `false`를 낸다. */
+async function refreshPreview() {
+  const target = dialog;
+  const number = (target.number = (target.number ?? 0) + 1);
+  const current = () => dialog === target && target.number === number && target.stage === "confirm";
+  const { change, keep } = target;
+  Object.assign(target, { error: null, problem: null });
+  if (change.target.port === 0) {
+    target.preview = null;
+    if (target.port) target.problem = BAD_PORT;
+    renderPreview();
+    return false;
+  }
+  try {
+    const preview = await invoke("preview", { change, keep });
+    if (!current()) return false;
+    const moved = target.preview && facts(target.preview) !== facts(preview) && target.asked === question(target);
+    if (moved) Object.assign(target, { moved: true, typed: "" });
+    if (target.asked !== question(target)) target.moved = false;
+    target.preview = preview;
+    target.asked = question(target);
+    if (change.action === "undo") target.original = preview.change;
+    renderPreview();
+    return !moved;
+  } catch (error) {
+    if (!current()) return false;
+    Object.assign(target, { error, preview: null });
+    if (error.code === "changed_elsewhere") {
+      target.stage = "changed";
+      renderDialog();
+    } else renderPreview();
+    return false;
+  }
+}
+
+const facts = ({ before, hits }) => JSON.stringify([before, hits]);
+const question = ({ change, keep }) => JSON.stringify([change, keep]);
+
+async function submit() {
+  const target = dialog;
+  if (!views.canSubmit(target)) return;
+  $("do-submit-").disabled = true;
+  // 확인하는 사이 값이 바뀌었으면 새 내용을 보이고 다시 확인받는다.
+  if (!(await refreshPreview()) || dialog !== target) return;
+  const { change, keep, typed } = target;
+  target.stage = "waiting";
+  renderDialog();
+  const confirming = new Channel();
+  confirming.onmessage = () => {
+    target.stage = "applying";
+    renderDialog();
+  };
+  try {
+    const done = await invoke("apply", { change, keep, typed: typed.normalize("NFC") || null, confirming });
+    dialog = null;
+    renderDialog();
+    toast(doneMessage(change, done));
+    s.busy = null;
+    if (s.page === "find") diagnose(s.find.port);
+    else s.find.result = null;
+  } catch (error) {
+    if (error.code === "busy") {
+      s.busy = target;
+      target.stage = "confirm";
+      dialog = null;
+    } else {
+      target.error = error;
+      target.stage = error.code === "changed_elsewhere" ? "changed" : "failed";
+    }
+    renderDialog();
+  }
+  await read({ own: true });
+}
+
+function doneMessage(change, { changed, record, warnings }) {
+  if (!changed) return { look: "sub", word: "그대로", text: "이미 원하는 상태라 바꾸지 않았습니다." };
+  if (warnings.includes("still_blocked_by_other_rule"))
+    return { look: "warn", word: "주의", text: "이 앱의 규칙은 지웠지만 다른 도구의 규칙이 아직 막고 있습니다.", record };
+  return { text: doneText(change), record };
+}
+
+/** 관리자 인증을 받는 그 밖의 일. 끝나면 `after`를 부른다. */
+async function withAuth(kind, title, work, after) {
+  const target = { kind, title, stage: "waiting", again: () => withAuth(kind, title, work, after) };
+  dialog = target;
+  renderDialog();
+  try {
+    await work();
+    dialog = null;
+  } catch (error) {
+    Object.assign(target, { stage: "failed", error });
+  }
+  renderDialog();
+  if (!dialog) await after();
+}
+
+const readPf = (port) =>
+  withAuth("pf", "포트 규칙 읽기", () => invoke("read_pf"), async () => {
+    await read({ own: true });
+    if (port) await diagnose(port);
+  });
+
+// 보호 목록
+
+const saveProtected = (items, title, after = () => {}) =>
+  withAuth("save", title, () => invoke("save_protected", { items }), async () => {
+    toast({ text: "보호 목록을 저장했습니다." });
+    after();
+    await read({ own: true });
+  });
+
+const protectedItems = () => s.view.protect.Ok.protected;
+
+async function openProtect({ op, index }) {
+  const setup = views.needsSetup(s);
+  if (index !== undefined) {
+    const item = { ...protectedItems()[index] };
+    const title = op === "edit" ? "보호 대상 고치기" : `보호 목록에서 ${item.port ?? baseName(item.path)} 빼기`;
+    dialog = { kind: "protect", op, index, item, title };
+  } else if (op === "port") {
+    dialog = { kind: "protect", op, setup, item: { type: "port", port: "", note: "", builtin: false }, title: "보호할 포트 추가" };
+  } else {
+    const path = await pickApp();
+    if (!path) return;
+    dialog = { kind: "protect", op, setup, item: { type: "app", path, note: "", builtin: false }, title: "보호할 앱 추가" };
+  }
+  renderDialog();
+}
+
+function submitProtect() {
+  const { op, index, item, setup, title } = dialog;
+  if (item.type === "port" && op !== "remove") {
+    const port = parsePort(String(item.port));
+    if (port === null) {
+      dialog.problem = BAD_PORT;
+      renderDialog();
+      return;
+    }
+    item.port = port;
+  }
+  if (setup) {
+    s.setup.extra.push(item);
+    dialog = null;
+    renderDialog();
+    render();
+    return;
+  }
+  const items = [...protectedItems()];
+  if (op === "remove") items.splice(index, 1);
+  else if (op === "edit") items[index] = item;
+  else items.push(item);
+  saveProtected(items, title);
+}
+
+function saveSetup() {
+  const { chosen, extra } = s.setup;
+  const programs = views.candidates(s).filter(({ path }) => chosen.includes(path));
+  const items = programs.flatMap(({ path, ports }) => {
+    const note = `${baseName(path)}의 포트`;
+    return [
+      { type: "app", path, note: "원격 접속 앱", builtin: false },
+      ...ports.map((port) => ({ type: "port", port, note, builtin: false })),
+    ];
+  });
+  saveProtected([...items, ...extra], "보호 목록 등록", () => {
+    s.setup = { open: false, chosen: [], extra: [] };
+  });
+}
+
+async function pickApp() {
+  try {
+    return await invoke("pick_app");
+  } catch (error) {
+    toast({ look: "bad", word: "실패", text: error.message });
+    return null;
+  }
+}
+
+// 단추
+
+function go(page) {
+  if (isWaiting()) return;
+  dialog = null;
+  renderDialog();
+  hideToast();
+  s.page = page;
+  render();
+  const pane = document.querySelector(".pane");
+  if (pane) pane.scrollTop = 0;
+}
+
+const TARGET_PAGES = { port: "ports", app: "apps", rule: "find" };
+
+const handlers = {
+  go: ({ page }) => go(page),
+  refresh: () => read(),
+  stop: stopReading,
+  seen: () => {
+    s.changed = [];
+    render();
+  },
+  unread: ({ section }) => {
+    const { rules, apps } = s.view.firewall.Ok;
+    dialog = { stage: "unread", items: (section === "apps" ? apps : rules).not_checked };
+    renderDialog();
+  },
+  again: () => {
+    dialog = s.busy;
+    s.busy = null;
+    render();
+    renderDialog();
+    refreshPreview();
+  },
+  "read-pf": ({ port }) => readPf(port),
+  diagnose: ({ port }) => diagnose(port),
+  port: openPort,
+  app: ({ op, path }) => openChange({ action: `app_${op}`, target: { path } }, { keep: true }),
+  "add-app": async () => {
+    const path = await pickApp();
+    if (path) openChange({ action: "app_allow", target: { path } }, { keep: true, choose: true, title: "앱 추가" });
+  },
+  rules: () => openRules(s.find.result.checks.find((c) => c.name === "block_rule").rules),
+  "blocking-rules": () => openRules(dialog.error.details),
+  toggle: ({ action, profile, on }) => {
+    const target = { enabled: on === "on", ...(profile && { profile }) };
+    const change = { action, target };
+    openChange(change, { keep: true, title: `${toggleName(change)} ${target.enabled ? "켜기" : "끄기"}` });
+  },
+  undo: ({ record }) => {
+    const found = s.view.records.Ok.find((r) => r.id === Number(record));
+    openChange(
+      { action: "undo", target: { record: found.id } },
+      { recordText: `${found.label} · ${shortTime(found.time)}` },
+    );
+  },
+  "clear-query": () => {
+    s.query = "";
+    render();
+    $("app-query").focus();
+  },
+  protect: openProtect,
+  "protect-pick": async () => {
+    const target = dialog;
+    const path = await pickApp();
+    if (path && dialog === target) {
+      target.item.path = path;
+      renderDialog();
+    }
+  },
+  "protect-save": submitProtect,
+  setup: () => {
+    s.setup.open = true;
+    render();
+  },
+  "setup-remove": ({ index }) => {
+    s.setup.extra.splice(index, 1);
+    render();
+  },
+  "setup-save": saveSetup,
+  skip: () => {
+    localStorage.setItem(SKIPPED, "yes");
+    Object.assign(s, { skipped: true, setup: { open: false, chosen: [], extra: [] } });
+    render();
+  },
+  submit,
+  close: () => {
+    dialog = null;
+    renderDialog();
+  },
+  retry: () => {
+    if (dialog.again) return dialog.again();
+    Object.assign(dialog, { stage: "confirm", typed: "", error: null, preview: null });
+    renderDialog();
+    refreshPreview();
+  },
+  "show-target": () => {
+    const { action } = dialog.original ?? dialog.change;
+    go(TARGET_PAGES[action.split("_")[0]] ?? "firewall");
+  },
+};
+
+const openRules = (rules) => openChange({ action: "rule_disable", target: { rules } }, { keep: true });
+
+document.addEventListener("click", (event) => {
+  const link = event.target.closest(".side a");
+  if (link) {
+    event.preventDefault();
+    go(link.hash.slice(1));
+    return;
+  }
+  const button = event.target.closest("[data-do]");
+  if (button) handlers[button.dataset.do](button.dataset);
+});
+
+document.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (event.target.dataset.form === "find") diagnose($("find-port").value);
+});
+
+let previewTimer;
+const inputs = {
+  "find-port": (value) => (s.find.port = value),
+  "app-query": (value) => {
+    s.query = value;
+    if (composing) return;
+    $("app-list").innerHTML = views.appList(s);
+    document.querySelector(".head p").textContent = views.appCount(s);
+  },
+  port: (value) => {
+    const wasLocked = dialog.locked;
+    dialog.port = value;
+    dialog.preview = null;
+    dialog.typed = "";
+    syncPort();
+    if (dialog.locked !== wasLocked) renderDialog();
+    else renderPreview();
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => isConfirming() && refreshPreview(), 250);
+  },
+  typed: (value) => {
+    dialog.typed = value;
+    const right = views.canSubmit(dialog);
+    $("do-submit-").disabled = !right;
+    $("typed-problem").hidden = right || !value;
+    $("typed").setAttribute("aria-invalid", String(!right && value !== ""));
+  },
+  "protect-port": (value) => (dialog.item.port = value),
+  "protect-note": (value) => (dialog.item.note = value),
+};
+
+document.addEventListener("input", ({ target }) => inputs[target.id]?.(target.value));
+document.addEventListener("compositionstart", () => (composing = true));
+document.addEventListener("compositionend", ({ target }) => {
+  composing = false;
+  inputs[target.id]?.(target.value);
+  if (!delayed) return;
+  delayed = false;
+  render();
+  renderDialog();
+});
+
+document.addEventListener("change", ({ target }) => {
+  if (target.dataset.pick !== undefined) {
+    const { chosen } = s.setup;
+    const { pick } = target.dataset;
+    s.setup.chosen = target.checked ? [...chosen, pick] : chosen.filter((path) => path !== pick);
+    render();
+    return;
+  }
+  if (target.type !== "radio" || !isConfirming()) return;
+  if (target.name === "op") dialog.change = { ...dialog.change, action: `app_${target.value}` };
+  if (target.name === "keep") dialog.keep = target.value === "keep";
+  if (target.name === "protocol") dialog.change.target.protocol = target.value;
+  dialog.preview = null;
+  dialog.typed = "";
+  if (dialog.change.target.port !== undefined) syncPort();
+  renderDialog();
+  refreshPreview();
+});
+
+$("dialog").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing || !event.target.matches("input[type=text]")) return;
+  event.preventDefault();
+  $("dialog").querySelector("[data-do=submit]:enabled, [data-do=protect-save]")?.click();
+});
+$("dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  if (!isWaiting()) handlers.close();
+});
+
+// 창으로 돌아오면 다시 읽는다. 인증 창을 닫고 돌아온 때는 바꾸기가 끝난 뒤에 읽는다.
+window.__TAURI__.event.listen("tauri://focus", async () => {
+  if (isWaiting() || s.reading || !s.view) return;
+  await read();
+  if (isConfirming()) refreshPreview();
+});
+
+read();

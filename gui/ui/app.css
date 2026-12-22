@@ -1,0 +1,148 @@
+/* 기획 시안 docs/mockup/gui.css에서 옮긴 것. 밝기는 시스템 설정을 따른다 */
+:root{
+  color-scheme:light dark;
+  --bg:#fff;
+  --side:#eef0f3;
+  --field:#fff;
+  --ink:#20252c;
+  --sub:#5b6470;
+  --line:#d5d9df;
+  --accent:#2a56ad;
+  --on-accent:#fff;
+  --ok:#1a7a34;
+  --warn:#835b00;
+  --bad:#b3261e;
+  --warn-bg:#fdf5e0;
+  --bad-bg:#fcecea;
+  --ok-bg:#e9f5ec;
+  --on-bad:#fff;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#1d2025;
+    --side:#16181c;
+    --field:#262a30;
+    --ink:#e4e7eb;
+    --sub:#a3abb6;
+    --line:#363b43;
+    --accent:#8db2ff;
+    --on-accent:#10182a;
+    --ok:#5fc77a;
+    --warn:#d9b44a;
+    --bad:#f58b81;
+    --warn-bg:#322b18;
+    --bad-bg:#3a2220;
+    --ok-bg:#1c3022;
+    --on-bad:#2a0f0c;
+  }
+}
+body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.5 "Segoe UI","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+*{box-sizing:border-box}
+.app{display:grid;grid-template-columns:184px 1fr;height:100vh}
+.app.full{grid-template-columns:1fr}
+button,input{font:inherit;color:inherit}
+:is(a,button,input):focus-visible,.choice label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+
+/* 왼쪽 메뉴 */
+.side{padding:16px 8px;background:var(--side);border-right:1px solid var(--line)}
+.side a{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-radius:4px;color:inherit;text-decoration:none}
+.side a:hover{background:var(--line)}
+.side a[aria-current]{background:var(--accent);color:var(--on-accent);font-weight:600}
+.side small{color:var(--warn);font-size:12px}
+.side [aria-current] small{color:inherit}
+
+/* 오른쪽 화면 */
+.pane{padding:20px 24px;overflow:auto}
+.head{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.head h1{margin:0;font-size:20px;line-height:1.3}
+.head p{margin:0;color:var(--sub);font-size:13px}
+.head button:first-of-type{margin-left:auto}
+.pane h2{margin:20px 0 6px;font-size:14px}
+.sub{color:var(--sub)}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.ok,.warn,.bad{font-weight:600}
+
+button{padding:4px 12px;border:1px solid var(--line);border-radius:4px;background:var(--field);cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--sub)}
+button.main{border-color:var(--accent);background:var(--accent);color:var(--on-accent);font-weight:600}
+button.danger{border-color:var(--bad);background:var(--bad);color:var(--on-bad);font-weight:600}
+button:disabled{border-color:var(--line);background:var(--side);color:var(--sub);cursor:default}
+input:is([type=text],[type=search]){padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--field)}
+input[aria-invalid=true]{border-color:var(--bad)}
+
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{height:38px;padding:4px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{height:28px;color:var(--sub);font-size:12px;font-weight:400}
+/* 마지막 열 제목이 비어 있으면 단추 열이다 */
+table:has(th:last-child:empty) td:last-child{text-align:right}
+td small{display:block;color:var(--sub);font-size:12px;line-height:1.3}
+
+/* 켜고 끄는 줄 */
+.rows{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.rows li{display:flex;align-items:center;gap:12px;padding:10px 8px;border-bottom:1px solid var(--line)}
+.rows div{flex:1}
+.rows p{margin:0;color:var(--sub);font-size:13px}
+.switch{position:relative;width:40px;height:22px;padding:0;border-color:var(--sub);border-radius:11px}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--sub)}
+.switch[aria-checked=true]{border-color:var(--accent);background:var(--accent)}
+.switch[aria-checked=true]::after{left:21px;background:var(--on-accent)}
+
+/* 안내 줄과 결론 */
+.notice{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:8px 12px;border:1px solid var(--line);background:var(--side);color:var(--ink);font-weight:400}
+.notice p{flex:1;margin:0}
+.notice.warn{border-color:var(--warn);background:var(--warn-bg)}
+.notice.bad{border-color:var(--bad);background:var(--bad-bg)}
+.notice.ok{border-color:var(--ok);background:var(--ok-bg)}
+
+/* 검사 순서와 진행 단계 */
+.steps{margin:0 0 16px;padding:0;list-style:none}
+.steps li{position:relative;display:grid;grid-template-columns:128px 88px 1fr;padding:9px 0 9px 28px}
+.steps li::before{content:"";position:absolute;z-index:1;top:14px;left:5px;width:11px;height:11px;border:2px solid var(--sub);border-radius:50%;background:var(--bg)}
+.steps li:not(:last-child)::after{content:"";position:absolute;top:20px;left:10px;width:1px;height:100%;background:var(--sub)}
+.steps li:has(.ok)::before{border-color:var(--ok);background:var(--ok)}
+.steps li:has(.warn)::before{border-color:var(--warn)}
+.steps li:has(.bad)::before{border-color:var(--bad);border-radius:0;background:var(--bad)}
+.steps li:has(.now)::before{border-color:var(--accent);background:var(--accent)}
+.now{color:var(--accent);font-weight:600}
+
+.finder{display:flex;align-items:center;gap:8px;margin-bottom:20px}
+.finder input{width:96px}
+.actions{display:flex;gap:8px}
+.empty{padding:72px 24px;text-align:center}
+.empty p{margin:4px 0 16px;color:var(--sub)}
+.empty .actions{justify-content:center}
+
+/* 대화상자 */
+.dialog{color:var(--ink);background:var(--bg);width:480px;max-width:calc(100% - 32px);padding:20px 24px;border:1px solid var(--line);border-radius:8px;box-shadow:0 12px 32px #0004}
+.dialog h2{margin:0 0 12px;font-size:17px}
+.dialog p{margin:0 0 12px}
+.dialog .notice{display:block}
+.dialog .notice p{margin:0}
+.dialog .actions{justify-content:flex-end;margin-top:20px}
+.field{display:grid;grid-template-columns:96px 1fr;align-items:center;margin-bottom:10px}
+.retype{display:block}
+.retype input{display:block;width:100%;margin-top:4px}
+.choice{display:flex}
+.choice label{position:relative;padding:4px 12px;border:1px solid var(--line);background:var(--field);cursor:pointer}
+.choice label+label{margin-left:-1px}
+.choice input{position:absolute;opacity:0}
+.choice label:has(:checked){z-index:1;border-color:var(--accent);background:var(--accent);color:var(--on-accent);font-weight:600}
+.choice label:has(:disabled){background:var(--side);color:var(--sub);text-decoration:line-through;cursor:default}
+.change{margin:16px 0;padding:10px 12px;background:var(--side)}
+.change div{display:grid;grid-template-columns:132px 1fr;padding:2px 0}
+.change dt{color:var(--sub)}
+.change dd{margin:0}
+
+.toast{position:fixed;right:20px;bottom:20px;display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--ok);border-radius:4px;background:var(--ok-bg);box-shadow:0 6px 20px #0003}
+.toast p{margin:0}
+
+/* 첫 실행 */
+.first{width:100%;max-width:600px;margin:0 auto;padding:36px 24px;overflow:auto}
+.first h1{margin:0 0 8px;font-size:22px}
+
+/* 시안에 없던 것 */
+.dialog::backdrop{background:#0006}
+.dialog table{margin-bottom:12px}
+.list{max-height:240px;margin:0 0 12px;padding-left:20px;overflow:auto}
+td{overflow-wrap:anywhere}
+.first .actions{justify-content:flex-end;margin-top:20px}

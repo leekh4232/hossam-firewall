@@ -163,7 +163,7 @@ mod tests {
         first.status = Status::Applied;
         history.finish(&first, None).unwrap();
         let undo = Change::Undo { record: first.id };
-        let mut second = history.begin(Via::Menu, undo, true).unwrap();
+        let mut second = history.begin(Via::Gui, undo, true).unwrap();
         assert_eq!(second.id, first.id + 1);
 
         let later = Local::now() + TimeDelta::hours(1);

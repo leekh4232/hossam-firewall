@@ -3,6 +3,8 @@ mod listeners;
 mod pf;
 mod root;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -16,10 +18,10 @@ use super::Set;
 use crate::core::error::{Error, Result};
 use crate::core::model::*;
 use crate::core::protect::Item;
-use root::Auth;
+use pf::KEEP_FILES;
 
 pub use alf::{AppFirewall, apps};
-pub use pf::{KEEP_FILES, set_port};
+pub use pf::set_port;
 
 pub const NAME: &str = "macos";
 
@@ -46,60 +48,91 @@ pub struct PfStatus {
     pub blocked: Vec<PortRule>,
 }
 
-pub fn status(with_pf: bool, via: Via) -> Result<Status> {
+/// `with_pf`면 관리자 인증을 받아 포트 규칙을 새로 읽는다. 아니면 이 앱이 앞서 읽은 값을 쓴다.
+fn reading(with_pf: bool) -> Result<Option<pf::Reading>> {
+    if with_pf {
+        pf::read()?;
+    }
+    Ok(pf::last())
+}
+
+pub fn status(with_pf: bool) -> Result<Status> {
     let app_firewall = AppFirewall::read();
-    let pf = if with_pf {
-        let (pf, _) = pf::read(via)?;
-        PfStatus {
+    let pf = match reading(with_pf)? {
+        Some(pf::Reading { pf, .. }) => PfStatus {
             enabled: pf.enabled,
             reason: pf.incomplete.then_some("unparsed_rules"),
             blocked: pf.rules,
-        }
-    } else {
-        PfStatus {
+        },
+        None => PfStatus {
             enabled: None,
             reason: Some("needs_admin"),
             blocked: vec![],
-        }
+        },
     };
     Ok(Status { app_firewall, pf })
 }
 
 /// 관리자 권한 없이는 이 사용자의 프로그램만 보인다.
 pub fn listeners() -> Section<Listener> {
-    Section::new(listeners::read(), Some("needs_admin"))
+    let mut found = listeners::read();
+    let hidden = pf::last().and_then(|r| r.hidden);
+    let missing = hidden.is_none().then_some("needs_admin");
+    for listener in hidden.unwrap_or_default() {
+        if !found.contains(&listener) {
+            found.push(listener);
+        }
+    }
+    found.sort_by_key(|l| l.port);
+    Section::new(found, missing)
 }
 
-pub fn ports(with_pf: bool, via: Via) -> Result<Ports> {
-    if !with_pf {
-        return Ok(Ports {
-            rules: Section::new(vec![], Some("needs_admin")),
-            listeners: listeners(),
-        });
-    }
-    let (pf, lsof) = pf::read(via)?;
+pub fn ports(with_pf: bool) -> Result<Ports> {
+    let rules = port_rules(reading(with_pf)?.as_ref());
     Ok(Ports {
-        rules: Section::new(pf.rules, pf.incomplete.then_some("unparsed_rules")),
-        listeners: Section::new(listeners::parse(&lsof, listeners::program), None),
+        rules,
+        listeners: listeners(),
     })
 }
 
-pub fn diagnose(port: u16, with_pf: bool, via: Via) -> Result<Diagnosis> {
-    let (pf, listeners) = if with_pf {
-        let (pf, lsof) = pf::read(via)?;
-        (Some(pf), listeners::parse(&lsof, listeners::program))
-    } else {
-        (None, listeners::read())
-    };
-    let here: Vec<_> = listeners.iter().filter(|l| l.port == port).collect();
+fn port_rules(reading: Option<&pf::Reading>) -> Section<PortRule> {
+    match reading {
+        Some(pf::Reading { pf, .. }) => {
+            Section::new(pf.rules.clone(), pf.incomplete.then_some("unparsed_rules"))
+        }
+        None => Section::new(vec![], Some("needs_admin")),
+    }
+}
+
+pub fn diagnose(port: u16, with_pf: bool) -> Result<Diagnosis> {
+    let pf = reading(with_pf)?;
+    let listeners = listeners();
+    let here: Vec<_> = listeners.items.iter().filter(|l| l.port == port).collect();
+    let complete = listeners.state == CheckState::Ok;
+    let firewall = AppFirewall::read();
+    Ok(checks(
+        port,
+        &here,
+        complete,
+        pf.as_ref(),
+        alf::check(&here, &firewall, alf::program_state),
+    ))
+}
+
+fn checks(
+    port: u16,
+    here: &[&Listener],
+    complete: bool,
+    pf: Option<&pf::Reading>,
+    app_firewall: Check,
+) -> Diagnosis {
     let mut protocols: Vec<_> = here.iter().map(|l| l.protocol).collect();
     if protocols.is_empty() {
         protocols = Proto::Both.parts().to_vec();
     }
-
-    let pf_check = match &pf {
+    let pf_check = match pf {
         None => Check::new("pf", CheckState::NotChecked, Some("needs_admin")),
-        Some(pf) => {
+        Some(pf::Reading { pf, .. }) => {
             let sources = pf.blocking(port, &protocols);
             let (state, reason) = match pf.enabled {
                 Some(false) => (CheckState::Ok, Some("pf_off")),
@@ -110,12 +143,49 @@ pub fn diagnose(port: u16, with_pf: bool, via: Via) -> Result<Diagnosis> {
             Check::new("pf", state, reason).sources(sources)
         }
     };
-    let checks = vec![
-        listener_check(&here, pf.is_some()),
-        pf_check,
-        alf::check(&here),
-    ];
-    Ok(Diagnosis::new(port, checks))
+    let checks = vec![listener_check(here, complete), pf_check, app_firewall];
+    Diagnosis::new(port, checks)
+}
+
+/// 화면에 보일 값. 인증을 받지 않는다. `step`은 다음 단계로 넘어갈 때마다 부른다.
+pub fn overview(step: &dyn Fn()) -> Result<Overview<Status>> {
+    let status = status(false)?;
+    step();
+    let listeners = listeners();
+    step();
+    let apps = apps()?;
+    step();
+    let pf = pf::last();
+    let complete = listeners.state == CheckState::Ok;
+    // 프로그램마다 도구를 불러야 해서 한 번 본 것은 다시 묻지 않는다.
+    let known = RefCell::new(HashMap::new());
+    let state_of = |program: &str| {
+        *known
+            .borrow_mut()
+            .entry(program.to_string())
+            .or_insert_with(|| alf::program_state(program))
+    };
+    let rows = waiting(&listeners.items, app_of, |port, here| {
+        let app_firewall = alf::check(here, &status.app_firewall, state_of);
+        checks(port, here, complete, pf.as_ref(), app_firewall)
+    });
+    Ok(Overview {
+        rules: port_rules(pf.as_ref()),
+        waiting: Section::new(rows, listeners.reason),
+        apps,
+        pf_read_at: pf.map(|r| r.at),
+        status,
+    })
+}
+
+/// 이 변경이 처음 만드는 시스템 파일
+pub fn installs(change: &Change, keep: bool) -> Vec<&'static str> {
+    let first = !Path::new(KEEP_FILES[1]).exists();
+    if keep && first && matches!(change, Change::PortClose { .. }) {
+        KEEP_FILES.to_vec()
+    } else {
+        vec![]
+    }
 }
 
 /// 켜면 새로 막히는 보호 대상. 허용으로 확인된 것만 뺀다.
@@ -208,19 +278,13 @@ pub fn set_state(set: Set) -> Result<()> {
     } else {
         set.change.label()
     };
-    alf::set(&set.change, &set.to, Auth::from(set.via), &prompt)
+    alf::set(&set.change, &set.to, &prompt)
 }
 
 pub fn save_protected(text: &str) -> Result<()> {
-    root::run(
-        Auth::SudoFresh,
-        "보호 목록을 저장합니다.",
-        SAVE_PROTECTED,
-        &[],
-        text,
-    )?
-    .ok("save_failed", "보호 목록을 저장하지 못했습니다.")
-    .map(|_| ())
+    root::run("보호 목록을 저장합니다.", SAVE_PROTECTED, &[], text)?
+        .ok("save_failed", "보호 목록을 저장하지 못했습니다.")
+        .map(|_| ())
 }
 
 pub fn shared_dir() -> Result<PathBuf> {

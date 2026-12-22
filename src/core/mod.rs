@@ -65,10 +65,48 @@ pub fn warnings() -> Vec<&'static str> {
     }
 }
 
-/// 이 변경으로 막히는 보호 대상. 사람이 쓰는 화면이 다시 입력을 받을지 정할 때 쓴다.
-pub fn protected_hits(change: &Change) -> Result<Vec<Item>> {
-    let plan = plan(change)?;
-    protect::hits(&plan.change, plan.undone.is_some())
+/// 확인 대화상자에 보일 「바뀔 내용」. 아무것도 바꾸지 않는다.
+#[derive(Debug, Serialize)]
+pub struct Preview {
+    /// 되돌리기면 되돌릴 원래 변경
+    pub change: Change,
+    /// 권한 없이 읽지 못하는 맥 포트 규칙은 없음
+    pub before: Option<State>,
+    pub after: Option<State>,
+    /// 막히는 보호 대상. 있으면 첫 대상을 다시 입력받는다.
+    pub hits: Vec<Item>,
+    /// 새로 만드는 시스템 파일
+    pub installs: Vec<&'static str>,
+}
+
+pub fn preview(change: &Change, keep: bool) -> Result<Preview> {
+    let Plan {
+        change,
+        goal,
+        undone,
+    } = plan(change)?;
+    let hits = protect::hits(&change, undone.is_some())?;
+    let installs = platform::installs(&change, keep && undone.is_none());
+    let before = if cfg!(target_os = "macos") && change.is_port() {
+        None
+    } else {
+        Some(platform::read_state(&change)?)
+    };
+    let after = match (goal, &before) {
+        (Goal::Do, Some(_)) => Some(platform::wanted(&change, keep || !change.is_port(), 0)?),
+        (Goal::Do, None) => None,
+        (Goal::Restore { expect, .. }, Some(now)) if expect != *now => {
+            return Err(changed_elsewhere(&expect, now));
+        }
+        (Goal::Restore { want, .. }, _) => Some(want),
+    };
+    Ok(Preview {
+        change,
+        before,
+        after,
+        hits,
+        installs,
+    })
 }
 
 fn plan(change: &Change) -> Result<Plan> {
@@ -104,7 +142,8 @@ fn plan(change: &Change) -> Result<Plan> {
     }
 }
 
-pub fn apply(request: Request) -> Result<Applied> {
+/// `confirming`은 인증과 적용이 끝나고 다시 읽어 확인하기 직전에 부른다.
+pub fn apply(request: Request, confirming: &dyn Fn()) -> Result<Applied> {
     let history = history()?;
     let _lock = history.lock()?;
     let plan = plan(&request.change)?;
@@ -119,7 +158,7 @@ pub fn apply(request: Request) -> Result<Applied> {
     // 유지 기간은 포트 규칙에만 있다.
     let keep = request.keep || !plan.change.is_port();
     let mut record = history.begin(request.via, recorded, keep)?;
-    let result = execute(&plan, &request, &mut record);
+    let result = execute(&plan, &request, &mut record, confirming);
     match &result {
         Ok(_) if record.before == record.after => {
             history.discard(record.id)?;
@@ -147,13 +186,18 @@ pub fn apply(request: Request) -> Result<Applied> {
     })
 }
 
-fn execute(plan: &Plan, request: &Request, record: &mut Record) -> Result<Vec<&'static str>> {
+fn execute(
+    plan: &Plan,
+    request: &Request,
+    record: &mut Record,
+    confirming: &dyn Fn(),
+) -> Result<Vec<&'static str>> {
     // 맥 pf는 관리자만 읽을 수 있어 읽기, 바꾸기, 확인을 인증 한 번에 한다.
     #[cfg(target_os = "macos")]
     if let Change::PortOpen { port, protocol } | Change::PortClose { port, protocol } = plan.change
     {
         let open = matches!(plan.change, Change::PortOpen { .. });
-        let done = platform::set_port(port, protocol, open, request.keep, &plan.goal, request.via)?;
+        let done = platform::set_port(port, protocol, open, request.keep, &plan.goal)?;
         record.before = Some(done.before);
         record.after = done.after;
         return done.result;
@@ -179,6 +223,9 @@ fn execute(plan: &Plan, request: &Request, record: &mut Record) -> Result<Vec<&'
         via: request.via,
         typed: request.typed.clone(),
     });
+    if set.is_ok() {
+        confirming();
+    }
     // 윈도우는 새 규칙이 보이기까지 조금 늦을 수 있어 짧게 다시 읽는다.
     let mut after = platform::read_state(change)?;
     for _ in 0..10 {

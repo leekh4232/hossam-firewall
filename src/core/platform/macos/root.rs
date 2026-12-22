@@ -8,7 +8,6 @@ use std::thread;
 use std::time::Duration;
 
 use crate::core::error::{Error, Result};
-use crate::core::model::Via;
 
 const AUTH_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -26,25 +25,6 @@ set c to c & " " & quoted form of (a as text)
 end repeat
 do shell script c with prompt (item 1 of argv) with administrator privileges without altering line endings
 end run"#;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Auth {
-    /// 터미널에서 암호를 받음. SSH에서도 됨
-    Sudo,
-    /// 기억해 둔 인증을 쓰지 않고 암호를 새로 받음
-    SudoFresh,
-    /// macOS 인증 창
-    Dialog,
-}
-
-impl From<Via> for Auth {
-    fn from(via: Via) -> Self {
-        match via {
-            Via::Menu => Auth::Sudo,
-            Via::Command => Auth::Dialog,
-        }
-    }
-}
 
 pub struct Output {
     pub code: i32,
@@ -65,26 +45,17 @@ impl Output {
     }
 }
 
-pub fn run(auth: Auth, prompt: &str, script: &str, args: &[&str], input: &str) -> Result<Output> {
-    let mut command = if auth == Auth::Dialog {
-        let mut c = Command::new("/usr/bin/osascript");
-        c.args(["-e", APPLESCRIPT])
-            .arg(format!("hossam-firewall: {prompt}"));
-        c.stdin(Stdio::null()).stderr(Stdio::null());
-        c
-    } else {
-        let mut c = Command::new("/usr/bin/sudo");
-        if auth == Auth::SudoFresh {
-            c.arg("-k");
-        }
-        c.args(["--", "/bin/sh", "-c"]);
-        c
-    };
-    command
+/// 부를 때마다 macOS 인증 창이 한 번 뜬다. 창은 이 맥의 화면에 떠, SSH로만 접속했으면 승인할 수 없다.
+pub fn run(prompt: &str, script: &str, args: &[&str], input: &str) -> Result<Output> {
+    let mut child = Command::new("/usr/bin/osascript")
+        .args(["-e", APPLESCRIPT])
+        .arg(format!("hossam-firewall: {prompt}"))
         .args([WRAPPER, "hossam-firewall", input, script])
         .args(args)
-        .stdout(Stdio::piped());
-    let mut child = command.spawn()?;
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
     let mut stdout = child.stdout.take().expect("stdout은 위에서 연결함");
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
@@ -92,16 +63,12 @@ pub fn run(auth: Auth, prompt: &str, script: &str, args: &[&str], input: &str) -
         let read = stdout.read_to_end(&mut bytes);
         sender.send(read.map(|_| bytes))
     });
-    let bytes = if auth == Auth::Dialog {
-        receiver.recv_timeout(AUTH_TIMEOUT).map_err(|_| {
-            // 창을 띄운 프로그램을 끝내면 인증 창도 닫힌다.
-            let _ = child.kill();
-            let _ = child.wait();
-            Error::auth("60초 안에 관리자 인증을 받지 못했습니다.")
-        })?
-    } else {
-        receiver.recv().expect("읽는 스레드는 늘 결과를 보냄")
-    }?;
+    let bytes = receiver.recv_timeout(AUTH_TIMEOUT).map_err(|_| {
+        // 창을 띄운 프로그램을 끝내면 인증 창도 닫힌다.
+        let _ = child.kill();
+        let _ = child.wait();
+        Error::auth("60초 안에 관리자 인증을 받지 못했습니다.")
+    })??;
     child.wait()?;
     parse(&String::from_utf8_lossy(&bytes))
         .ok_or_else(|| Error::auth("관리자 인증을 받지 못했습니다."))

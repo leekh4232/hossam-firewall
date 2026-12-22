@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use super::root::{self, Auth};
+use super::root;
 use super::{app_of, tool};
 use crate::core::error::Result;
 use crate::core::model::{
@@ -108,9 +108,12 @@ pub fn program_state(program: &str) -> AppState {
     }
 }
 
-pub fn check(listeners: &[&Listener]) -> Check {
+pub fn check(
+    listeners: &[&Listener],
+    firewall: &AppFirewall,
+    state_of: impl Fn(&str) -> AppState,
+) -> Check {
     let new = |state, reason| Check::new("app_firewall", state, reason);
-    let firewall = AppFirewall::read();
     match (firewall.enabled, firewall.block_all) {
         (Some(false), _) => return new(CheckState::Ok, Some("firewall_off")),
         (None, _) | (_, None) => return new(CheckState::NotChecked, Some("unknown_output")),
@@ -124,7 +127,7 @@ pub fn check(listeners: &[&Listener]) -> Check {
     if programs.is_empty() {
         return new(CheckState::NotChecked, Some("unknown_program"));
     }
-    let states: Vec<_> = programs.iter().map(|p| (*p, program_state(p))).collect();
+    let states: Vec<_> = programs.iter().map(|p| (*p, state_of(p))).collect();
     let find = |wanted| states.iter().find(|(_, s)| *s == wanted);
     let (program, state, reason) = if let Some((p, _)) = find(AppState::Blocked) {
         (p, CheckState::Blocked, None)
@@ -178,7 +181,7 @@ fn parse_apps(text: &str) -> Option<Vec<App>> {
     known.then_some(apps)
 }
 
-pub fn set(change: &Change, to: &State, auth: Auth, prompt: &str) -> Result<()> {
+pub fn set(change: &Change, to: &State, prompt: &str) -> Result<()> {
     let on = |enabled: &bool| if *enabled { "on" } else { "off" };
     let (what, value) = match (change, to) {
         (Change::FirewallSet { .. }, State::Toggle { enabled }) => {
@@ -196,7 +199,7 @@ pub fn set(change: &Change, to: &State, auth: Auth, prompt: &str) -> Result<()> 
         ),
         _ => return Err(super::unreadable()),
     };
-    root::run(auth, prompt, SET, &[what, value], "")?
+    root::run(prompt, SET, &[what, value], "")?
         .ok("set_failed", "앱 방화벽을 바꾸지 못했습니다.")
         .map(|_| ())
 }

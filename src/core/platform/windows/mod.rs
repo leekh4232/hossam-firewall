@@ -58,7 +58,7 @@ pub struct ProfileStatus {
     pub block_all: bool,
 }
 
-pub fn status(_with_pf: bool, _via: Via) -> Result<Status> {
+pub fn status(_with_pf: bool) -> Result<Status> {
     let firewall = Firewall::open()?;
     let current = firewall.current()?;
     let profiles = PROFILES
@@ -85,7 +85,14 @@ pub fn listeners() -> Section<Listener> {
     }
 }
 
-pub fn ports(_with_pf: bool, _via: Via) -> Result<Ports> {
+pub fn ports(_with_pf: bool) -> Result<Ports> {
+    Ok(Ports {
+        rules: port_rules(&Firewall::open()?.rules()?),
+        listeners: listeners(),
+    })
+}
+
+fn port_rules(rules: &Rules) -> Section<PortRule> {
     let shown = [
         "name",
         "direction",
@@ -94,7 +101,7 @@ pub fn ports(_with_pf: bool, _via: Via) -> Result<Ports> {
         "protocol",
         "local_ports",
     ];
-    let (rules, unread) = Firewall::open()?.rules()?.enabled_with(&shown);
+    let (rules, unread) = rules.enabled_with(&shown);
     let rules = rules
         .into_iter()
         .filter(|r| !r.all_ports())
@@ -104,15 +111,12 @@ pub fn ports(_with_pf: bool, _via: Via) -> Result<Ports> {
                 blocks: !r.allow?,
                 own: r.own(),
                 keep: !rules::temporary(&r.name),
-                port: r.ports,
-                source: r.name,
+                port: r.ports.clone(),
+                source: r.name.clone(),
             })
         })
         .collect();
-    Ok(Ports {
-        rules: Section::with_unread(rules, unread),
-        listeners: listeners(),
-    })
+    Section::with_unread(rules, unread)
 }
 
 fn protocol_number(protocol: Proto) -> i32 {
@@ -123,35 +127,69 @@ fn protocol_number(protocol: Proto) -> i32 {
     }
 }
 
-pub fn diagnose(port: u16, _with_pf: bool, _via: Via) -> Result<Diagnosis> {
+pub fn diagnose(port: u16, _with_pf: bool) -> Result<Diagnosis> {
     let firewall = Firewall::open()?;
     let all = listeners();
     let here: Vec<_> = all.items.iter().filter(|l| l.port == port).collect();
-    let mut checks = vec![listener_check(&here, all.state == CheckState::Ok)];
+    let complete = all.state == CheckState::Ok;
+    let rules = firewall.rules()?;
+    Ok(checks(
+        port,
+        &here,
+        complete,
+        &Active::read(&firewall)?,
+        &rules,
+    ))
+}
 
-    let current = firewall.current()?;
-    let mut active = 0;
-    let (mut blocks_all, mut allows) = (false, true);
-    for profile in PROFILES {
-        if current & mask(profile) != 0 && firewall.enabled(profile)? {
-            active |= mask(profile);
-            blocks_all |= firewall.blocks_all(profile)?;
-            allows &= firewall.allows_by_default(profile)?;
+/// 지금 네트워크에 켜져 있는 프로필을 합친 값
+struct Active {
+    profiles: i32,
+    blocks_all: bool,
+    allows_by_default: bool,
+    group_policy: bool,
+}
+
+impl Active {
+    fn read(firewall: &Firewall) -> Result<Self> {
+        let current = firewall.current()?;
+        let mut active = Self {
+            profiles: 0,
+            blocks_all: false,
+            allows_by_default: true,
+            group_policy: firewall.group_policy(),
+        };
+        for profile in PROFILES {
+            if current & mask(profile) != 0 && firewall.enabled(profile)? {
+                active.profiles |= mask(profile);
+                active.blocks_all |= firewall.blocks_all(profile)?;
+                active.allows_by_default &= firewall.allows_by_default(profile)?;
+            }
         }
+        Ok(active)
     }
-    if active == 0 {
+}
+
+fn checks(
+    port: u16,
+    here: &[&Listener],
+    complete: bool,
+    active: &Active,
+    rules: &Rules,
+) -> Diagnosis {
+    let mut checks = vec![listener_check(here, complete)];
+    if active.profiles == 0 {
         checks.push(Check::new("profile", CheckState::Ok, Some("firewall_off")));
-        return Ok(Diagnosis::new(port, checks));
+        return Diagnosis::new(port, checks);
     }
-    checks.push(if blocks_all {
+    checks.push(if active.blocks_all {
         Check::new("profile", CheckState::Blocked, Some("block_all"))
-    } else if firewall.group_policy() {
+    } else if active.group_policy {
         Check::new("profile", CheckState::NotChecked, Some("group_policy"))
     } else {
         Check::new("profile", CheckState::Ok, None)
     });
 
-    let rules = firewall.rules()?;
     let targets: Vec<(i32, Option<&str>)> = if here.is_empty() {
         vec![(TCP, None), (UDP, None)]
     } else {
@@ -166,7 +204,7 @@ pub fn diagnose(port: u16, _with_pf: bool, _via: Via) -> Result<Diagnosis> {
             .filter(|r| r.may_be(allow))
             .filter(|r| {
                 targets.iter().any(|(protocol, program)| {
-                    r.matches(port, *protocol, *program, active) == wanted
+                    r.matches(port, *protocol, *program, active.profiles) == wanted
                 })
             })
             .collect()
@@ -197,7 +235,7 @@ pub fn diagnose(port: u16, _with_pf: bool, _via: Via) -> Result<Diagnosis> {
 
     let allowing = find(true, Match::Yes);
     let maybe = find(true, Match::Maybe);
-    checks.push(if allows {
+    checks.push(if active.allows_by_default {
         Check::new("allow_rule", CheckState::Ok, Some("allowed_by_default"))
     } else if !allowing.is_empty() {
         Check::new("allow_rule", CheckState::Ok, None).sources(names(&allowing))
@@ -206,13 +244,17 @@ pub fn diagnose(port: u16, _with_pf: bool, _via: Via) -> Result<Diagnosis> {
     } else {
         Check::new("allow_rule", CheckState::Blocked, Some("no_allow_rule"))
     });
-    Ok(Diagnosis::new(port, checks))
+    Diagnosis::new(port, checks)
 }
 
 pub fn apps() -> Result<Section<App>> {
+    Ok(app_rules(&Firewall::open()?.rules()?))
+}
+
+fn app_rules(rules: &Rules) -> Section<App> {
     let mut apps: Vec<App> = Vec::new();
     let shown = ["direction", "enabled", "action", "program"];
-    let (rules, unread) = Firewall::open()?.rules()?.enabled_with(&shown);
+    let (rules, unread) = rules.enabled_with(&shown);
     for rule in rules {
         if rule.program.is_empty() || is_system_path(&rule.program) {
             continue;
@@ -233,13 +275,40 @@ pub fn apps() -> Result<Section<App>> {
             Some(_) => {}
             None => apps.push(App {
                 name: app_name(&rule.program).into(),
-                path: Some(rule.program),
+                path: Some(rule.program.clone()),
                 state,
             }),
         }
     }
     apps.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Section::with_unread(apps, unread))
+    Section::with_unread(apps, unread)
+}
+
+/// 화면에 보일 값. `step`은 다음 단계로 넘어갈 때마다 부른다.
+pub fn overview(step: &dyn Fn()) -> Result<Overview<Status>> {
+    let firewall = Firewall::open()?;
+    let status = status(false)?;
+    let active = Active::read(&firewall)?;
+    step();
+    let listeners = listeners();
+    step();
+    let rules = firewall.rules()?;
+    step();
+    let complete = listeners.state == CheckState::Ok;
+    let rows = waiting(&listeners.items, app_of, |port, here| {
+        checks(port, here, complete, &active, &rules)
+    });
+    Ok(Overview {
+        status,
+        pf_read_at: None,
+        waiting: Section::new(rows, listeners.reason),
+        rules: port_rules(&rules),
+        apps: app_rules(&rules),
+    })
+}
+
+pub fn installs(_change: &Change, _keep: bool) -> Vec<&'static str> {
+    vec![]
 }
 
 /// 켜면 새로 막히는 보호 대상. 허용 규칙이 분명히 있는 것만 뺀다.
@@ -434,7 +503,7 @@ pub fn wanted(change: &Change, keep: bool, record: u64) -> Result<State> {
                 "blocked_by_other_rule",
                 "다른 프로그램이 넣은 차단 규칙이 있어 허용 규칙을 더하지 않았습니다.",
             )
-            .next("윈도우 방화벽 설정에서 그 차단 규칙을 확인하세요. 이 앱에서 끄는 화면(GUI)은 아직 없습니다.")
+            .next("사람이 Hossam Firewall 앱의 원인 찾기에서 그 차단 규칙을 끌 수 있습니다.")
             .details(serde_json::to_value(blocking)?));
         }
     }

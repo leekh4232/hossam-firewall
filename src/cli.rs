@@ -167,13 +167,12 @@ pub fn run() -> ExitCode {
 }
 
 fn execute(command: Command, warnings: &mut Vec<&'static str>) -> Result<Value> {
-    let via = Via::Command;
     let (change, keep) = match command {
-        Command::Status(p) => return to_json(platform::status(p.with_pf, via)?),
+        Command::Status(p) => return to_json(platform::status(p.with_pf)?),
         Command::Diagnose { port, with_pf } => {
-            return to_json(platform::diagnose(port, with_pf.with_pf, via)?);
+            return to_json(platform::diagnose(port, with_pf.with_pf)?);
         }
-        Command::Port(PortCommand::List(p)) => return to_json(platform::ports(p.with_pf, via)?),
+        Command::Port(PortCommand::List(p)) => return to_json(platform::ports(p.with_pf)?),
         Command::App(AppCommand::List) => return to_json(platform::apps()?),
         Command::Protect(ProtectCommand::List) => return to_json(protect::load()?),
         Command::History { limit, offset } => {
@@ -219,12 +218,13 @@ fn execute(command: Command, warnings: &mut Vec<&'static str>) -> Result<Value> 
         Command::Undo { record } => (Change::Undo { record }, true),
     };
     eprintln!("관리자 인증이 필요하면 화면에 창이 뜹니다. 60초 안에 승인하세요.");
-    let applied = core::apply(Request {
+    let request = Request {
         change,
         keep,
-        via,
+        via: Via::Command,
         typed: None,
-    })?;
+    };
+    let applied = core::apply(request, &|| {})?;
     warnings.extend(&applied.warnings);
     to_json(applied)
 }

@@ -1,0 +1,212 @@
+// 예시 값으로 화면 글을 만들어 본다. 창을 띄우거나 방화벽을 읽지 않는다.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as views from "../ui/views.js";
+import { conclusion, differences, josa } from "../ui/words.js";
+
+const PAGES = ["status", "find", "ports", "apps", "firewall", "history", "protect"];
+const SERVER = { macos: "/Applications/예시서버.app", windows: "C:\\예시\\예시서버.exe" };
+
+const section = (items, more = {}) => ({ state: "ok", items, ...more });
+const check = (name, state = "ok", more = {}) => ({ name, state, ...more });
+
+function example(platform, change = {}) {
+  const mac = platform === "macos";
+  const program = SERVER[platform];
+  const status = mac
+    ? {
+        app_firewall: { state: "on", block_all: false, stealth: false },
+        pf: { state: "not_checked", reason: "needs_admin" },
+      }
+    : {
+        profiles: [
+          { profile: "domain", enabled: true, current: false },
+          { profile: "private", enabled: true, current: true },
+          { profile: "public", enabled: false, current: false },
+        ],
+        group_policy: false,
+      };
+  const checks = mac
+    ? [check("listener", "ok", { program }), check("pf", "not_checked", { reason: "needs_admin" }), check("app_firewall", "ok", { program })]
+    : [check("listener", "ok", { program }), check("profile"), check("block_rule"), check("allow_rule", "ok", { sources: ["예시 규칙"] })];
+  const verdict = mac ? "no_block_in_checked_scope" : "firewall_not_cause";
+  const rule = { port: "8080", protocol: "tcp", blocks: true, own: true, source: "예시 규칙", keep: true };
+  const s = {
+    platform,
+    page: "status",
+    readAt: "10:15",
+    reading: null,
+    changed: [],
+    busy: null,
+    find: { port: "", result: null },
+    query: "",
+    skipped: false,
+    setup: { open: false, chosen: [], extra: [] },
+    view: {
+      platform,
+      firewall: {
+        Ok: {
+          status,
+          pf_read_at: null,
+          waiting: section([
+            { port: 8080, protocol: "both", addresses: ["*"], local_only: false, program, diagnosis: { port: 8080, verdict, checks } },
+          ]),
+          rules: section(mac ? [] : [rule]),
+          apps: section([{ name: "예시서버", path: program, state: "allowed" }]),
+        },
+      },
+      protect: {
+        Ok: {
+          setup: "registered",
+          protected: [
+            { type: "port", port: 22, note: "SSH", builtin: true },
+            { type: "app", path: program, note: "예시", builtin: false },
+          ],
+        },
+      },
+      records: {
+        Ok: [
+          {
+            id: 1,
+            time: "2026-12-22T10:15:00+09:00",
+            via: "gui",
+            action: "port_close",
+            target: { port: 8080, protocol: "both" },
+            status: "applied",
+            label: "8080번 포트 닫기",
+          },
+        ],
+      },
+    },
+  };
+  return Object.assign(s, change);
+}
+
+const dialog = (change, more = {}) => ({
+  kind: "change",
+  stage: "confirm",
+  title: "예시",
+  change,
+  keep: false,
+  typed: "",
+  port: String(change.target.port ?? ""),
+  preview: { change, before: null, after: null, hits: [], installs: [] },
+  ...more,
+});
+
+/** 빠진 값이 글자로 새어 나오지 않았는지 본다. */
+function clean(content) {
+  const text = String(content);
+  assert.doesNotMatch(text, /undefined|\[object|NaN|>null</);
+  return text;
+}
+
+for (const platform of ["macos", "windows"]) {
+  test(`${platform}: 화면 7개`, () => {
+    for (const page of PAGES) clean(views.root(example(platform, { page })));
+  });
+
+  test(`${platform}: 읽는 중, 멈춤, 읽지 못함`, () => {
+    assert.match(clean(views.root(example(platform, { view: null, reading: { step: 1, slow: true } }))), /진행 중/);
+    assert.match(clean(views.root(example(platform, { view: null }))), /읽기를 멈췄습니다/);
+    const s = example(platform);
+    s.view.firewall = { Err: { code: "firewall_unavailable", message: "예시" } };
+    for (const page of PAGES) clean(views.root({ ...s, page }));
+  });
+
+  test(`${platform}: 빈 상태와 안내 줄`, () => {
+    const s = example(platform, { changed: ["앱 방화벽이 켜짐에서 꺼짐으로 바뀜"], busy: {} });
+    const data = s.view.firewall.Ok;
+    data.waiting = section([]);
+    data.apps = section([], { not_checked: [{ rule: "예시 규칙", field: "ports", reason: "예시" }] });
+    s.view.records.Ok = [];
+    s.view.protect.Ok.setup = "untrusted";
+    for (const page of PAGES) clean(views.root({ ...s, page }));
+    const apps = clean(views.root({ ...s, page: "apps" }));
+    for (const words of ["앱 밖에서 바뀌었습니다", "일부만 읽었습니다", "다른 변경이 진행 중입니다", "보호 목록 파일을 믿을 수 없습니다"])
+      assert.ok(apps.includes(words), words);
+  });
+
+  test(`${platform}: 확인 대화상자와 그 뒤 단계`, () => {
+    const s = example(platform);
+    const path = SERVER[platform];
+    const changes = [
+      { action: "port_open", target: { port: 8080, protocol: "both" } },
+      { action: "port_close", target: { port: 8080, protocol: "tcp" } },
+      { action: "app_allow", target: { path } },
+      { action: "app_block", target: { path } },
+      { action: "rule_disable", target: { rules: [{ name: "예시 규칙", protocol: 6, program: path }] } },
+      { action: "firewall_set", target: platform === "windows" ? { profile: "public", enabled: false } : { enabled: false } },
+      { action: "block_all_set", target: { enabled: true } },
+      { action: "stealth_set", target: { enabled: true } },
+    ];
+    for (const change of changes) {
+      clean(views.dialog(dialog(change), s));
+      for (const stage of ["waiting", "applying"]) clean(views.dialog(dialog(change, { stage }), s));
+      for (const code of ["auth_failed", "verify_failed", "io_error"])
+        clean(views.dialog(dialog(change, { stage: "failed", error: { code, message: "예시" } }), s));
+    }
+    const undo = { action: "undo", target: { record: 1 } };
+    const more = { original: changes[1], recordText: "8080번 포트 닫기" };
+    clean(views.dialog(dialog(undo, { ...more, preview: { ...dialog(undo).preview, after: { blocked: false, rules: [] } } }), s));
+    const details = { recorded: { blocked: true, rules: [] }, now: { blocked: false, rules: [] } };
+    clean(views.dialog(dialog(undo, { ...more, stage: "changed", error: { code: "changed_elsewhere", details } }), s));
+  });
+}
+
+test("맥 포트 규칙을 읽기 전에는 열렸다고 하지 않는다", () => {
+  const text = clean(views.root(example("macos")));
+  assert.match(text, /확인 안 함/);
+  assert.doesNotMatch(text, />열림</);
+  const change = { action: "port_close", target: { port: 8080, protocol: "both" } };
+  assert.match(clean(views.dialog(dialog(change), example("macos"))), /확인 안 함<\/span> →/);
+});
+
+test("보호 대상을 막을 때는 똑같이 입력해야 단추가 켜진다", () => {
+  const change = { action: "port_close", target: { port: 22, protocol: "both" } };
+  const d = dialog(change);
+  d.preview.hits = [{ type: "port", port: 22, note: "SSH", builtin: true }];
+  assert.equal(views.canSubmit(d), false);
+  assert.match(clean(views.dialog(d, example("macos"))), /data-do="submit" disabled/);
+  assert.equal(views.canSubmit({ ...d, typed: "2" }), false);
+  assert.equal(views.canSubmit({ ...d, typed: "22" }), true);
+  assert.equal(views.canSubmit({ ...d, preview: null }), false);
+});
+
+test("보호 목록을 등록하기 전에만 첫 실행 화면이 나온다", () => {
+  const s = example("macos");
+  assert.equal(views.needsSetup(s), false);
+  s.view.protect.Ok.setup = "pending";
+  assert.equal(views.needsSetup(s), true);
+  assert.match(clean(views.root(s)), /원격 접속에 쓰는 것을 골라 주세요/);
+  s.skipped = true;
+  assert.match(clean(views.root(s)), /등록 안 함/);
+});
+
+test("다른 프로그램이 정한 이름은 이스케이프한다", () => {
+  const s = example("windows", { page: "apps" });
+  s.view.firewall.Ok.apps.items[0].name = '<img src=x onerror="1">';
+  assert.doesNotMatch(String(views.root(s)), /<img/);
+});
+
+test("원인 찾기 결론은 막은 쪽을 가리킨다", () => {
+  const checks = [check("listener"), check("block_rule", "blocked", { sources: ["예시"], rules: [{ name: "예시", protocol: 6 }] })];
+  assert.match(conclusion({ verdict: "blocked_by_rule", checks })[1], /차단 규칙 1개/);
+  const s = example("windows", { page: "find" });
+  s.find = { port: "8080", at: "10:15", result: { port: 8080, verdict: "blocked_by_rule", checks } };
+  assert.match(clean(views.root(s)), /차단 규칙 1개 끄기/);
+});
+
+test("앱 밖에서 바뀐 값을 찾는다", () => {
+  const before = example("macos").view.firewall.Ok;
+  const after = example("macos").view.firewall.Ok;
+  assert.deepEqual(differences(before, after), []);
+  after.status.app_firewall.state = "off";
+  assert.deepEqual(differences(before, after), ["앱 방화벽이 켜짐에서 꺼짐으로 바뀜"]);
+});
+
+test("받침에 맞는 조사", () => {
+  assert.equal(josa("예시서버", "을/를"), "예시서버를");
+  assert.equal(josa("8080번", "을/를"), "8080번을");
+});

@@ -2,11 +2,11 @@
 
 macOS와 Windows의 방화벽 상태를 보고 관리하는 앱
 
-- 지금 있는 것: 한 가지 일을 하고 JSON을 내는 명령
-- 만들 예정인 것: 사람이 쓰는 GUI 화면(Tauri)
-- 명령과 GUI가 함께 쓰는 핵심 기능, 보호 목록, 변경 기록, 되돌리기
+- 사람이 쓰는 화면: Hossam Firewall 앱
+- AI와 스크립트가 쓰는 명령: 한 가지 일을 하고 JSON을 내는 `hossam-firewall`
+- 화면과 명령이 함께 쓰는 핵심 기능, 보호 목록, 변경 기록, 되돌리기
 
-> 시제품임. 방화벽을 바꾸는 동작은 확인하지 않았고 릴리스도 없음
+> 시제품임. 화면을 띄우는 것과 방화벽을 바꾸는 동작은 확인하지 않았고 릴리스도 없음
 
 ## 기능
 
@@ -18,15 +18,49 @@ macOS와 Windows의 방화벽 상태를 보고 관리하는 앱
 - 변경 기록과 한 건씩 되돌리기
 - 원격 접속 포트와 앱의 보호 목록
 
+## 최소 요구
+
+- 맥: macOS 13 이상, Apple Silicon이나 Intel
+- 윈도우: Windows 10 이상 64비트, [WebView2 런타임](https://developer.microsoft.com/microsoft-edge/webview2/) 필요. Windows 11에는 들어 있음
+
+## 화면
+
+왼쪽 메뉴에서 상태, 원인 찾기, 포트, 앱, 방화벽, 변경 기록, 보호 목록을 고름
+
+- 값을 읽는 때: 켤 때, 창으로 돌아올 때, 새로 고침을 누를 때
+- 맥의 포트 규칙(pf): 「포트 규칙 읽기」를 누르고 관리자 인증을 받은 뒤에만 표시, 그 전에는 「확인 안 함」
+- 바꿀 때마다 관리자 인증 한 번(맥은 macOS 인증 창, 윈도우는 사용자 계정 컨트롤)
+- 밝은 모양과 어두운 모양: 시스템 설정을 따름
+- 창을 닫으면 앱도 끝남. 트레이와 상주 기능 없음
+
+### 서명하지 않은 앱 열기
+
+앱에 서명을 하지 않아 내려받은 앱을 운영체제가 막을 수 있음. 이 저장소의 Build 실행에서 받은 파일인지 먼저 확인해야 함
+
+- 맥: 압축을 푼 뒤 `xattr -d -r com.apple.quarantine "Hossam Firewall.app"` 실행
+- 윈도우: 「Windows의 PC 보호」 창에서 「추가 정보」, 「실행」 순서로 선택
+
 ## 빌드
 
-Rust 1.100 이상이 필요함
+Rust 1.100 이상이 필요하고, 화면은 Node.js도 필요함
 
 ```sh
+# 명령
 cargo build --release
+
+# 화면
+cd gui
+npx @tauri-apps/cli@2.13.1 build --bundles app   # 맥
+npx @tauri-apps/cli@2.13.1 build --no-bundle     # 윈도우
 ```
 
-실행 파일은 `target/release/hossam-firewall`에 생김. GitHub Actions의 Build 실행마다 맥 Apple Silicon, 맥 Intel, 윈도우 실행 파일도 올라감
+| 결과 | 위치 |
+|:--|:--|
+| 명령 | `target/release/hossam-firewall` |
+| 맥 앱 | `target/release/bundle/macos/Hossam Firewall.app` |
+| 윈도우 앱 | `target/release/hossam-firewall-gui.exe` |
+
+GitHub Actions의 Build 실행마다 맥 Apple Silicon, 맥 Intel, 윈도우용 명령과 앱이 올라감
 
 ## 명령
 
@@ -64,18 +98,21 @@ cargo build --release
 
 ## 보호 목록
 
-막으면 원격으로 다시 들어오지 못하는 포트와 앱의 목록임. SSH 22번과 원격 데스크톱 3389번은 늘 들어 있고, 나머지는 GUI에서 등록할 예정임. GUI가 나오기 전에는 등록할 방법이 없어 두 포트만 보호됨
+막으면 원격으로 다시 들어오지 못하는 포트와 앱의 목록임. SSH 22번과 원격 데스크톱 3389번은 늘 들어 있고, 나머지는 앱의 보호 목록 화면에서 등록함. 등록하기 전에는 두 포트만 보호됨
 
+- 화면: 보호 대상을 막으려면 포트 번호나 앱 이름을 다시 입력해야 진행
 - 명령: 보호 대상을 막는 변경 거절, 목록 바꾸기 불가
 
 ## 주의
 
 - 윈도우의 「재부팅까지」 규칙은 부팅 때 예약 작업이 지움. 빠른 시작이 켜져 있으면 「종료」 뒤 켜기로는 지워지지 않고 「다시 시작」이 필요함
 - 읽지 못한 윈도우 규칙이나 속성은 `not_checked` 목록에 까닭과 함께 나옴. 규칙을 통째로 못 읽었거나 이 앱의 규칙을 다 읽지 못했으면 규칙을 바꾸지 않음
+- SSH로만 접속한 맥에서는 바꿀 수 없음. 인증 창이 그 맥의 화면에 떠 화면 앞에서 승인해야 함. 보기는 됨
 - 맥에서 `--with-pf` 없이 본 결과에는 포트 규칙과 다른 사용자의 프로그램이 빠짐
 - 공유기의 포트 전달과 통신사 차단은 확인하지 못함
 
 ## 문서
 
 - [설계](docs/DESIGN.md)
-- [이전 터미널 메뉴 시안](docs/mockup/index.html): GUI 시안으로 바뀔 예정
+- [화면 시안](docs/mockup/gui.html): 예시 값만 있음
+- [이전 터미널 메뉴 시안](docs/mockup/index.html): 기록용

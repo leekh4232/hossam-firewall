@@ -23,14 +23,14 @@ pub struct Rules {
 
 impl Rules {
     /// 켜진 규칙 가운데 `fields`를 모두 읽은 것과, 못 읽은 속성
-    pub fn enabled_with(self, fields: &[&str]) -> (Vec<Rule>, Vec<Unread>) {
+    pub fn enabled_with(&self, fields: &[&str]) -> (Vec<&Rule>, Vec<Unread>) {
         let (lacking, known): (Vec<_>, Vec<_>) = self
             .list
-            .into_iter()
+            .iter()
             .filter(|r| r.enabled)
             .partition(|r| r.lacks(fields));
-        let mut unread = self.skipped;
-        unread.extend(lacking.into_iter().flat_map(|r| r.unread));
+        let mut unread = self.skipped.clone();
+        unread.extend(lacking.into_iter().flat_map(|r| r.unread.clone()));
         (known, unread)
     }
 }

@@ -54,11 +54,12 @@ impl Profile {
     }
 }
 
-/// 변경을 부른 통로. 인증 방법과 보호 목록 규칙이 달라진다.
+/// 변경을 부른 통로. 보호 목록 규칙이 달라진다.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Via {
-    Menu,
+    /// 사람이 쓰는 화면
+    Gui,
     Command,
 }
 
@@ -333,6 +334,62 @@ pub fn listener_check(listeners: &[&Listener], complete: bool) -> Check {
     Check::new("listener", state, reason).program(program)
 }
 
+/// 연결을 기다리는 프로그램 하나와, 바깥에서 그 포트로 들어올 수 있는지 본 결과
+#[derive(Clone, Debug, Serialize)]
+pub struct Waiting {
+    pub port: u16,
+    pub protocol: Proto,
+    pub addresses: Vec<String>,
+    pub local_only: bool,
+    /// 맥은 실행 파일을 감싼 `.app`
+    pub program: Option<String>,
+    pub diagnosis: Diagnosis,
+}
+
+/// 같은 프로그램이 IPv4와 IPv6로 따로 받는 것을 한 줄로 모은다.
+pub fn waiting(
+    listeners: &[Listener],
+    app_of: impl Fn(&str) -> &str,
+    diagnose: impl Fn(u16, &[&Listener]) -> Diagnosis,
+) -> Vec<Waiting> {
+    let app = |l: &Listener| l.program.as_deref().map(|p| app_of(p).to_string());
+    let mut groups: Vec<(Option<String>, Vec<&Listener>)> = Vec::new();
+    for listener in listeners {
+        let program = app(listener);
+        let same = groups.iter_mut().find(|(p, group)| {
+            *p == program
+                && group[0].port == listener.port
+                && group[0].protocol == listener.protocol
+        });
+        match same {
+            Some((_, group)) => group.push(listener),
+            None => groups.push((program, vec![listener])),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(program, group)| Waiting {
+            port: group[0].port,
+            protocol: group[0].protocol,
+            addresses: group.iter().map(|l| l.address.clone()).collect(),
+            local_only: group.iter().all(|l| l.local_only),
+            program,
+            diagnosis: diagnose(group[0].port, &group),
+        })
+        .collect()
+}
+
+/// 화면에 보일 값을 한 번에 읽은 것
+#[derive(Debug, Serialize)]
+pub struct Overview<S> {
+    pub status: S,
+    /// 맥에서 포트 규칙(pf)을 읽은 때. 읽지 않았으면 없음
+    pub pf_read_at: Option<String>,
+    pub waiting: Section<Waiting>,
+    pub rules: Section<PortRule>,
+    pub apps: Section<App>,
+}
+
 pub fn app_name(path: &str) -> &str {
     path.trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
@@ -359,6 +416,26 @@ mod tests {
             verdict(vec![ok(), unchecked, blocked]),
             "blocked_by_app_firewall"
         );
+    }
+
+    #[test]
+    fn one_row_for_both_address_families() {
+        let listener = |address: &str, program: &str| Listener {
+            port: 3000,
+            protocol: Proto::Tcp,
+            address: address.into(),
+            local_only: address == "::1",
+            program: Some(program.into()),
+        };
+        let listeners = [
+            listener("0.0.0.0", "/opt/example/a"),
+            listener("::1", "/opt/example/a"),
+            listener("0.0.0.0", "/opt/example/b"),
+        ];
+        let rows = waiting(&listeners, |p| p, |port, _| Diagnosis::new(port, vec![]));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].addresses, ["0.0.0.0", "::1"]);
+        assert!(!rows[0].local_only);
     }
 
     #[test]

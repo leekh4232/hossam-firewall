@@ -161,9 +161,7 @@ pub fn hits(change: &Change, undo: bool) -> Result<Vec<Item>> {
             "protected_list_untrusted",
             "보호 목록 파일을 믿을 수 없어 막는 변경을 모두 거절합니다.",
         )
-        .next(
-            "보호 목록은 사람이 화면에서 다시 등록해야 합니다. 등록 화면(GUI)은 아직 없습니다.",
-        ));
+        .next("사람이 Hossam Firewall 앱의 보호 목록 화면에서 다시 등록해야 합니다."));
     }
     let listeners = platform::listeners().items;
     let mut hits = list.protected;
@@ -203,9 +201,9 @@ pub fn guard(change: &Change, undo: bool, via: Via, typed: Option<&str>) -> Resu
             "protected_target",
             format!("보호 대상이 막힐 수 있어 명령으로 할 수 없습니다: {names}"),
         )
-        .next("사람이 화면에서 직접 해야 합니다. 화면(GUI)은 아직 없습니다.")),
-        Via::Menu if typed == Some(first.label().as_str()) => Ok(()),
-        Via::Menu => Err(Error::new(
+        .next("사람이 Hossam Firewall 앱에서 직접 해야 합니다.")),
+        Via::Gui if typed == Some(first.label().as_str()) => Ok(()),
+        Via::Gui => Err(Error::new(
             Kind::Protected,
             "protected_confirm",
             format!("다시 입력한 값이 보호 대상과 다릅니다: {names}"),
