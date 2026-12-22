@@ -1,0 +1,213 @@
+//! Hossam Firewall 화면. 값을 읽고 바꾸는 일은 모두 `hossam_firewall::core`가 한다.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use hossam_firewall::core::error::{Error, Result};
+use hossam_firewall::core::history::Record;
+use hossam_firewall::core::model::{Change, Diagnosis, Overview, Via};
+use hossam_firewall::core::protect::{self, Item, List};
+use hossam_firewall::core::{self, Preview, Request, platform};
+use serde::Serialize;
+use serde_json::{Value, json};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
+
+/// 바꾸는 중. 도중에 창을 닫으면 결과를 확인하고 기록할 수 없어 닫기를 막는다.
+static CHANGING: AtomicBool = AtomicBool::new(false);
+
+struct Changing;
+
+impl Changing {
+    fn start() -> Self {
+        CHANGING.store(true, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for Changing {
+    fn drop(&mut self) {
+        CHANGING.store(false, Ordering::Relaxed);
+    }
+}
+
+/// 화면이 쓰는 값 전부. 한쪽을 못 읽어도 나머지는 보인다.
+#[derive(Serialize)]
+struct View {
+    platform: &'static str,
+    firewall: Result<Overview<platform::Status>>,
+    protect: Result<List>,
+    records: Result<Vec<Labeled>>,
+}
+
+#[derive(Serialize)]
+struct Labeled {
+    label: String,
+    #[serde(flatten)]
+    record: Record,
+}
+
+#[tauri::command(async)]
+fn read(step: Channel<()>) -> View {
+    View {
+        platform: platform::NAME,
+        firewall: platform::overview(&|| {
+            let _ = step.send(());
+        }),
+        protect: protect::load(),
+        records: core::records().map(|records| {
+            let label = |record: Record| Labeled {
+                label: record.change.label(),
+                record,
+            };
+            records.into_iter().rev().map(label).collect()
+        }),
+    }
+}
+
+/// 맥 포트 규칙. 인증 창이 뜬다. 읽은 값은 다음 `read`와 `diagnose`부터 쓰인다.
+#[tauri::command(async)]
+fn read_pf() -> Result<()> {
+    platform::status(true).map(|_| ())
+}
+
+#[tauri::command(async)]
+fn diagnose(port: u16) -> Result<Diagnosis> {
+    platform::diagnose(port, false)
+}
+
+#[tauri::command(async)]
+fn preview(change: Change, keep: bool) -> Result<Preview> {
+    core::preview(&change, keep)
+}
+
+#[tauri::command(async)]
+fn apply(
+    change: Change,
+    keep: bool,
+    typed: Option<String>,
+    confirming: Channel<()>,
+) -> Result<Value> {
+    let _changing = Changing::start();
+    let request = Request {
+        change,
+        keep,
+        via: Via::Gui,
+        typed,
+    };
+    let applied = core::apply(request, &|| {
+        let _ = confirming.send(());
+    })?;
+    Ok(json!({
+        "changed": applied.changed,
+        "record": applied.record,
+        "warnings": applied.warnings,
+    }))
+}
+
+#[tauri::command(async)]
+fn save_protected(items: Vec<Item>) -> Result<()> {
+    let _changing = Changing::start();
+    protect::save(items)
+}
+
+/// 앱 파일을 고른다. 취소하면 없음
+#[tauri::command(async)]
+fn pick_app(app: AppHandle) -> Result<Option<String>> {
+    let dialog = app.dialog().file();
+    let dialog = if cfg!(windows) {
+        dialog.add_filter("프로그램", &["exe"])
+    } else {
+        dialog.set_directory("/Applications")
+    };
+    let Some(file) = dialog.blocking_pick_file() else {
+        return Ok(None);
+    };
+    file.into_path()
+        .ok()
+        .and_then(|path| path.into_os_string().into_string().ok())
+        .map(Some)
+        .ok_or_else(|| Error::usage("앱 경로에 쓸 수 없는 글자가 있습니다."))
+}
+
+fn main() -> ExitCode {
+    #[cfg(windows)]
+    if let Some(done) = platform::run_hidden() {
+        return done;
+    }
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            read,
+            read_pf,
+            diagnose,
+            preview,
+            apply,
+            save_protected,
+            pick_app
+        ])
+        .on_window_event(|_, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && CHANGING.load(Ordering::Relaxed)
+            {
+                api.prevent_close();
+            }
+        });
+    #[cfg(target_os = "macos")]
+    let app = app.menu(menu).on_menu_event(|app, event| {
+        use tauri::Manager;
+        if event.id() == QUIT
+            && let Some(window) = app.get_webview_window("main")
+        {
+            let _ = window.close();
+        }
+    });
+    match app.run(tauri::generate_context!()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("화면을 띄우지 못했습니다: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+const QUIT: &str = "quit";
+
+/// 기본 메뉴의 끝내기는 바꾸는 중에도 앱을 끝내므로, 창 닫기와 같은 길로 보낸다.
+#[cfg(target_os = "macos")]
+fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
+    let quit = MenuItem::with_id(app, QUIT, "Hossam Firewall 끝내기", true, Some("Cmd+Q"))?;
+    let main = Submenu::with_items(
+        app,
+        "Hossam Firewall",
+        true,
+        &[
+            &Item::about(app, Some("Hossam Firewall에 관하여"), None)?,
+            &Item::separator(app)?,
+            &Item::hide(app, Some("Hossam Firewall 가리기"))?,
+            &Item::separator(app)?,
+            &quit,
+        ],
+    )?;
+    // 이 메뉴가 있어야 입력 칸에서 복사와 붙여넣기 단축키가 듣는다.
+    let edit = Submenu::with_items(
+        app,
+        "편집",
+        true,
+        &[
+            &Item::undo(app, Some("실행 취소"))?,
+            &Item::redo(app, Some("다시 실행"))?,
+            &Item::separator(app)?,
+            &Item::cut(app, Some("오려두기"))?,
+            &Item::copy(app, Some("복사하기"))?,
+            &Item::paste(app, Some("붙여넣기"))?,
+            &Item::select_all(app, Some("전체 선택"))?,
+        ],
+    )?;
+    Menu::with_items(app, &[&main, &edit])
+}

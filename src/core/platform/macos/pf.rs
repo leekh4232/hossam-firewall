@@ -1,0 +1,495 @@
+//! pf 규칙 읽기와 이 앱의 앵커 바꾸기
+
+use std::sync::Mutex;
+
+use chrono::{Local, SecondsFormat};
+
+use super::{listeners, root};
+use crate::core::error::{Error, Result};
+use crate::core::model::{Listener, PortRule, Proto, State};
+use crate::core::{Goal, changed_elsewhere};
+
+const ANCHOR: &str = "com.apple/hossam-firewall";
+
+/// 시험에서는 이 부분만 가짜 도구와 임시 폴더로 바꾼다.
+const PATHS: &str = r#"PFCTL=/sbin/pfctl
+LSOF=/usr/sbin/lsof
+DIR="/Library/Application Support/hossam-firewall"
+PLIST=/Library/LaunchDaemons/hossam-firewall.keep.plist
+TOKEN=/var/run/hossam-firewall.pf-token
+"#;
+
+const DUMP: &str = r#"
+dump() {
+  echo "@@info"; "$PFCTL" -s info 2>/dev/null
+  echo "@@anchor"; "$PFCTL" -s rules 2>/dev/null || echo "@@error"
+  "$PFCTL" -v -s Anchors 2>/dev/null | while read -r a; do
+    echo "@@anchor $a"; "$PFCTL" -a "$a" -s rules 2>/dev/null || echo "@@error"
+  done
+}
+"#;
+
+const READ: &str = r#"
+dump
+echo "@@listeners"; "$LSOF" -nP -iTCP -sTCP:LISTEN -iUDP -F pPn 2>/dev/null
+exit 0
+"#;
+
+/// 인자: 할 일, 포트, 프로토콜 목록, 되돌릴 상태, 기대하는 지금 상태.
+/// 상태는 `종류/프로토콜 ` 토큰을 이어 적는다. temp·keep은 앵커, boot는 부팅 때 읽는 파일이다.
+/// keep인 포트를 「재부팅까지」만 열면 앵커에서만 지우고 boot는 남긴다.
+const SET: &str = r#"
+op=$1 port=$2 protos=$3 want=$4 expect=$5
+A=com.apple/hossam-firewall
+rules() {
+  case $1 in
+    boot) cat "$DIR/keep.conf" 2>/dev/null ;;
+    *) "$PFCTL" -a "$A-$1" -s rules 2>/dev/null ;;
+  esac
+}
+state() {
+  for kind in temp keep boot; do for p in tcp udp; do
+    if rules $kind | grep -q " proto $p from any to any port = $port *\$"; then printf '%s/%s ' $kind $p; fi
+  done; done
+}
+has() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
+put() {
+  body=$(rules $1 | grep "^block" | grep -v " port = $port *\$"
+    for p in $2; do echo "block drop in quick on ! lo0 proto $p from any to any port = $port"; done)
+  if [ $1 != boot ]; then
+    if [ -n "$body" ]; then printf '%s\n' "$body" | "$PFCTL" -q -a "$A-$1" -f -
+    else "$PFCTL" -q -a "$A-$1" -F rules; fi
+    return
+  fi
+  if [ -z "$body" ]; then rm -f "$DIR/keep.conf" "$PLIST"; return; fi
+  mkdir -p "$DIR" && chown root:wheel "$DIR" && chmod 755 "$DIR" || return
+  printf '%s\n' "$body" > "$DIR/keep.conf.new" && mv -f "$DIR/keep.conf.new" "$DIR/keep.conf" || return
+  cat > "$PLIST" <<END
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>hossam-firewall.keep</string>
+<key>ProgramArguments</key><array>
+<string>/sbin/pfctl</string><string>-E</string>
+<string>-a</string><string>$A-keep</string>
+<string>-f</string><string>$DIR/keep.conf</string>
+</array>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+END
+}
+
+"$PFCTL" -s info >/dev/null 2>&1 || { echo "pfctl failed"; exit 1; }
+cur=$(state)
+echo "@@state $cur"
+if [ "$op" = set ]; then
+  if [ "$cur" != "$expect" ]; then exit 5; fi
+else
+  want=
+  for kind in temp keep boot; do for p in tcp udp; do
+    on=
+    if has "$cur" $kind/$p; then on=1; fi
+    if has "$protos" $p; then
+      case $op:$kind in
+        open:temp|open:keep|open-keep:*|close-keep:temp) on= ;;
+        close-keep:*) on=1 ;;
+        close:temp) if ! has "$cur" keep/$p; then on=1; fi ;;
+      esac
+    fi
+    if [ -n "$on" ]; then want="$want$kind/$p "; fi
+  done; done
+fi
+for kind in temp keep boot; do
+  have= need=
+  for p in tcp udp; do
+    if has "$cur" $kind/$p; then have="$have $p"; fi
+    if has "$want" $kind/$p; then need="$need $p"; fi
+  done
+  if [ "$have" != "$need" ]; then put $kind "$need" || exit 1; fi
+done
+# pf는 참조 토큰으로 켜고, 이 앱의 규칙이 모두 없어지면 반납한다.
+# 토큰을 /var/run에 두어 재부팅하면 규칙과 함께 사라지게 한다.
+if [ -n "$(rules temp; rules keep)" ]; then
+  if [ ! -f "$TOKEN" ] || ! "$PFCTL" -s info 2>/dev/null | grep -q '^Status: Enabled'; then
+    token=$("$PFCTL" -E 2>&1 | sed -n 's/^Token : //p')
+    if [ -z "$token" ]; then echo "pf enable failed"; exit 1; fi
+    echo "$token" > "$TOKEN"
+  fi
+elif [ -f "$TOKEN" ]; then
+  "$PFCTL" -q -X "$(cat "$TOKEN")" >/dev/null 2>&1
+  rm -f "$TOKEN"
+fi
+echo "@@state $(state)"
+dump
+new=$(state)
+[ "$new" = "$want" ] || { echo "rules differ after change"; exit 1; }
+"#;
+
+/// 「계속」을 고르면 만드는 파일
+pub const KEEP_FILES: [&str; 2] = [
+    "/Library/Application Support/hossam-firewall/keep.conf",
+    "/Library/LaunchDaemons/hossam-firewall.keep.plist",
+];
+
+#[derive(Clone, Debug, Default)]
+pub struct Pf {
+    /// 읽지 못했으면 `None`
+    pub enabled: Option<bool>,
+    pub rules: Vec<PortRule>,
+    /// 뜻을 확신하지 못한 규칙이나 읽지 못한 앵커가 있음
+    pub incomplete: bool,
+}
+
+impl Pf {
+    pub fn blocking(&self, port: u16, protocols: &[Proto]) -> Vec<String> {
+        let port = port.to_string();
+        let mut sources: Vec<String> = self
+            .rules
+            .iter()
+            .filter(|r| r.port == port && protocols.contains(&r.protocol))
+            .map(|r| r.source.clone())
+            .collect();
+        sources.dedup();
+        sources
+    }
+}
+
+pub struct PortSet {
+    pub before: State,
+    pub after: Option<State>,
+    pub result: Result<Vec<&'static str>>,
+}
+
+/// 관리자 권한으로 읽은 값
+#[derive(Clone)]
+pub struct Reading {
+    pub at: String,
+    pub pf: Pf,
+    /// 권한 없이는 안 보이는, 다른 사용자의 연결 대기. 포트를 바꾸면서 규칙만 읽었으면 없음
+    pub hidden: Option<Vec<Listener>>,
+}
+
+/// 읽을 때마다 인증이 필요해 마지막으로 읽은 값을 앱이 끝날 때까지 둔다.
+static LAST: Mutex<Option<Reading>> = Mutex::new(None);
+
+pub fn last() -> Option<Reading> {
+    LAST.lock().ok()?.clone()
+}
+
+fn remember(pf: Option<Pf>, hidden: Option<Vec<Listener>>) {
+    if let Ok(mut last) = LAST.lock() {
+        *last = pf.map(|pf| Reading {
+            at: Local::now().to_rfc3339_opts(SecondsFormat::Secs, false),
+            pf,
+            hidden,
+        });
+    }
+}
+
+pub fn read() -> Result<()> {
+    let script = [PATHS, DUMP, READ].concat();
+    let text = root::run("포트 규칙을 읽습니다.", &script, &[], "")?
+        .ok("pf_read_failed", "포트 규칙을 읽지 못했습니다.")?;
+    let (dump, lsof) = text.split_once("@@listeners\n").unwrap_or((&text, ""));
+    let visible = listeners::read();
+    let mut hidden = listeners::parse(lsof, listeners::program);
+    hidden.retain(|l| !visible.contains(l));
+    remember(Some(parse_dump(dump)), Some(hidden));
+    Ok(())
+}
+
+pub fn set_port(
+    port: u16,
+    protocol: Proto,
+    open: bool,
+    keep: bool,
+    goal: &Goal,
+) -> Result<PortSet> {
+    let op = match (goal, open, keep) {
+        (Goal::Restore { .. }, ..) => "set",
+        (_, true, false) => "open",
+        (_, true, true) => "open-keep",
+        (_, false, false) => "close",
+        (_, false, true) => "close-keep",
+    };
+    let (want, expect) = match goal {
+        Goal::Do => (String::new(), String::new()),
+        Goal::Restore { expect, want } => (tokens(want), tokens(expect)),
+    };
+    let protocols: Vec<_> = protocol.parts().iter().map(|p| p.name()).collect();
+    let verb = match (goal, open) {
+        (Goal::Restore { .. }, _) => "되돌립니다",
+        (_, true) => "엽니다",
+        (_, false) => "닫습니다",
+    };
+    let script = [PATHS, DUMP, SET].concat();
+    let out = root::run(
+        &format!("{port}번 포트({})를 {verb}.", protocol.label()),
+        &script,
+        &[op, &port.to_string(), &protocols.join(" "), &want, &expect],
+        "",
+    )?;
+    let mut states = out
+        .text
+        .lines()
+        .filter_map(|l| l.strip_prefix("@@state "))
+        .map(parse_state);
+    let Some(before) = states.next() else {
+        out.ok("pf_failed", "포트 규칙을 바꾸지 못했습니다.")?;
+        return Err(Error::failed("pf_failed", "pfctl 출력을 읽지 못했습니다."));
+    };
+    let after = states.next();
+    // 5는 아무것도 바꾸지 않은 것이다. 바꾸다 멈췄으면 전에 읽은 값을 믿지 않는다.
+    if out.code != 5 {
+        let pf = after.is_some().then(|| parse_dump(&out.text));
+        remember(pf, last().and_then(|r| r.hidden));
+    }
+    let result = match (out.code, goal) {
+        (5, Goal::Restore { expect, .. }) => Err(changed_elsewhere(expect, &before)),
+        _ => {
+            let pf = parse_dump(&out.text);
+            out.ok("pf_failed", "포트 규칙을 바꾸지 못했습니다.")
+                .map(|_| {
+                    let still = !pf.blocking(port, protocol.parts()).is_empty();
+                    if open && still {
+                        vec!["still_blocked_by_other_rule"]
+                    } else {
+                        vec![]
+                    }
+                })
+        }
+    };
+    Ok(PortSet {
+        before,
+        after,
+        result,
+    })
+}
+
+fn parse_state(text: &str) -> State {
+    let rules: Vec<String> = text.split_whitespace().map(Into::into).collect();
+    State::Port {
+        blocked: rules.iter().any(|r| !r.starts_with("boot/")),
+        rules,
+    }
+}
+
+fn tokens(state: &State) -> String {
+    match state {
+        State::Port { rules, .. } => rules.iter().map(|r| format!("{r} ")).collect(),
+        _ => String::new(),
+    }
+}
+
+fn parse_dump(text: &str) -> Pf {
+    let mut pf = Pf::default();
+    let mut anchor = String::new();
+    for line in text.lines().map(str::trim) {
+        if let Some(rest) = line.strip_prefix("Status: ") {
+            pf.enabled = match rest.split_whitespace().next() {
+                Some("Enabled") => Some(true),
+                Some("Disabled") => Some(false),
+                _ => None,
+            };
+        } else if let Some(name) = line.strip_prefix("@@anchor") {
+            anchor = name.trim().into();
+        } else if line == "@@error" {
+            pf.incomplete = true;
+        } else if line.starts_with("block") {
+            match parse_block(line) {
+                Block::Port(protocol, port) => pf.rules.push(PortRule {
+                    port: port.to_string(),
+                    protocol,
+                    blocks: true,
+                    own: anchor.starts_with(ANCHOR),
+                    source: if anchor.is_empty() {
+                        "pf.conf".into()
+                    } else {
+                        anchor.clone()
+                    },
+                    keep: anchor.ends_with("-keep"),
+                }),
+                Block::Unrelated => {}
+                Block::Unknown => pf.incomplete = true,
+            }
+        }
+    }
+    pf
+}
+
+#[derive(Debug, PartialEq)]
+enum Block {
+    Port(Proto, u16),
+    /// 나가는 연결이나 ICMP처럼 포트와 관계없는 규칙
+    Unrelated,
+    Unknown,
+}
+
+fn parse_block(line: &str) -> Block {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    if words.contains(&"out") {
+        return Block::Unrelated;
+    }
+    let Some(at) = words.iter().position(|w| *w == "proto") else {
+        return Block::Unknown;
+    };
+    let protocol = match words.get(at + 1) {
+        Some(&"tcp") => Proto::Tcp,
+        Some(&"udp") => Proto::Udp,
+        Some(_) => return Block::Unrelated,
+        None => return Block::Unknown,
+    };
+    // 모든 곳에서 오는 접속을 바로 막는 규칙만 막음으로 센다.
+    let head = &words[1..at];
+    let head: Vec<&str> = head
+        .iter()
+        .copied()
+        .filter(|w| !matches!(*w, "drop" | "return"))
+        .collect();
+    let everywhere = matches!(
+        head[..],
+        ["in", "quick"] | ["in", "quick", "on", "!", "lo0"]
+    );
+    match &words[at + 2..] {
+        ["from", "any", "to", "any", "port", "=", port] if everywhere => port
+            .parse()
+            .map_or(Block::Unknown, |port| Block::Port(protocol, port)),
+        _ => Block::Unknown,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    #[test]
+    fn reads_rules_of_this_app_and_others() {
+        let pf = parse_dump(
+            "@@info\nStatus: Enabled for 0 days 01:02:03\n@@anchor\nanchor \"com.apple/*\" all\n\
+             @@anchor com.apple/hossam-firewall-temp\n\
+             block drop in quick on ! lo0 proto tcp from any to any port = 8080\n\
+             @@anchor com.apple/port-5432\n\
+             block drop in quick on ! lo0 proto udp from any to any port = 5432\n\
+             @@anchor com.apple/250.ApplicationFirewall\n\
+             block drop in inet proto icmp all icmp-type echoreq\n",
+        );
+        assert_eq!(pf.enabled, Some(true));
+        assert!(!pf.incomplete);
+        assert_eq!(pf.rules.len(), 2);
+        assert!(pf.rules[0].own && !pf.rules[1].own);
+        assert_eq!(pf.blocking(5432, &[Proto::Udp]), ["com.apple/port-5432"]);
+        assert!(pf.blocking(5432, &[Proto::Tcp]).is_empty());
+    }
+
+    #[test]
+    fn unsure_rules_are_not_guessed() {
+        for line in [
+            "block drop in all",
+            "block drop in quick on en0 proto tcp from any to any port = 80",
+            "block drop in quick proto tcp from 192.0.2.1 to any port = 80",
+            "block drop in quick proto tcp from any to any port 80:90",
+        ] {
+            assert_eq!(parse_block(line), Block::Unknown, "{line}");
+        }
+        assert_eq!(parse_block("block drop out all"), Block::Unrelated);
+    }
+
+    /// 가짜 pfctl로 앵커 바꾸기 스크립트를 돌린다. 실제 pf는 부르지 않는다.
+    struct Fake(PathBuf);
+
+    impl Fake {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("hf-pf-{name}-{}", std::process::id()));
+            fs::create_dir_all(&dir).unwrap();
+            let fake = dir.join("pfctl");
+            fs::write(
+                &fake,
+                r#"#!/bin/sh
+d=$(dirname "$0"); a=main
+while [ $# -gt 0 ]; do case $1 in
+  -a) a=$(echo "$2" | tr / _); shift ;;
+  -s) show=$2; shift ;;
+  -f) cat > "$d/$a.rules"; exit ;;
+  -F) rm -f "$d/$a.rules"; exit ;;
+  -E) touch "$d/on"; echo "Token : 42" >&2; exit ;;
+  -X) [ "$2" = 42 ] && rm "$d/on"; exit ;;
+esac; shift; done
+case $show in
+  info) [ -f "$d/on" ] && echo "Status: Enabled for 0 days" || echo "Status: Disabled" ;;
+  rules) cat "$d/$a.rules" 2>/dev/null ;;
+esac
+exit 0
+"#,
+            )
+            .unwrap();
+            fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+            Self(dir)
+        }
+
+        fn run(&self, args: [&str; 5]) -> (i32, Vec<String>) {
+            let d = self.0.display();
+            let paths = format!(
+                "PFCTL={d}/pfctl\nDIR={d}/shared\nPLIST={d}/keep.plist\nTOKEN={d}/token\nchown() {{ :; }}\n"
+            );
+            let out = Command::new("/bin/sh")
+                .args(["-c", &[&paths, DUMP, SET].concat(), "test"])
+                .args(args)
+                .output()
+                .unwrap();
+            let text = String::from_utf8(out.stdout).unwrap();
+            let states = text
+                .lines()
+                .filter_map(|l| l.strip_prefix("@@state "))
+                .map(Into::into)
+                .collect();
+            (out.status.code().unwrap(), states)
+        }
+
+        fn has(&self, name: &str) -> bool {
+            self.0.join(name).exists()
+        }
+    }
+
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn close_and_undo_return_the_token() {
+        let fake = Fake::new("temp");
+        let (code, states) = fake.run(["close", "8080", "tcp udp", "", ""]);
+        assert_eq!(code, 0);
+        assert_eq!(states, ["", "temp/tcp temp/udp "]);
+        assert!(fake.has("on") && fake.has("token") && !fake.has("keep.plist"));
+
+        // 다른 포트는 그대로 두고 8080만 되돌린다.
+        fake.run(["close", "5000", "tcp", "", ""]);
+        let (code, _) = fake.run(["set", "8080", "", "", "temp/tcp "]);
+        assert_eq!(code, 5, "기록과 다르면 바꾸지 않음");
+        let (code, states) = fake.run(["set", "8080", "", "", "temp/tcp temp/udp "]);
+        assert_eq!((code, states[1].as_str()), (0, ""));
+        assert!(fake.has("on"), "5000번 규칙이 남아 있음");
+
+        assert_eq!(fake.run(["open", "5000", "tcp udp", "", ""]).0, 0);
+        assert!(!fake.has("on") && !fake.has("token"));
+    }
+
+    #[test]
+    fn kept_rules_come_back_after_a_temporary_open() {
+        let fake = Fake::new("keep");
+        let (_, states) = fake.run(["close-keep", "8080", "tcp", "", ""]);
+        assert_eq!(states[1], "keep/tcp boot/tcp ");
+        assert!(fake.has("keep.plist"));
+        let (_, states) = fake.run(["open", "8080", "tcp", "", ""]);
+        assert_eq!(states[1], "boot/tcp ");
+        let (_, states) = fake.run(["open-keep", "8080", "tcp", "", ""]);
+        assert_eq!(states[1], "");
+        assert!(!fake.has("keep.plist") && !fake.has("shared/keep.conf"));
+    }
+}

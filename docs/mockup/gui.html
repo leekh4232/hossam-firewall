@@ -1,0 +1,943 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hossam Firewall GUI 화면 시안</title>
+<!-- 화면 하나 = figure.board 하나. G 번호를 바꾸면 DESIGN.md의 번호와 왼쪽 메뉴 링크도 고친다. -->
+<link rel="stylesheet" href="gui.css">
+</head>
+<body>
+<header class="intro">
+<h1>Hossam Firewall GUI 화면 시안</h1>
+<p>고칠 곳은 화면 번호(G1, G2 …)로 알려 주세요. 앱 이름, 포트, 프로그램, 규칙은 모두 예시이며 실제 방화벽을 읽은 값이 아닙니다.</p>
+<p>왼쪽 메뉴를 누르면 그 기능의 첫 화면으로 옮겨 갑니다. 단추와 스위치는 모양만 있습니다.</p>
+</header>
+<div class="theme"><span id="theme-label">밝기</span><div class="choice" role="radiogroup" aria-labelledby="theme-label"><label><input type="radio" name="theme" checked>시스템 설정</label><label><input type="radio" name="theme" id="theme-light">밝게</label><label><input type="radio" name="theme" id="theme-dark">어둡게</label></div></div>
+<h2 class="group">상태</h2>
+<div class="boards">
+<figure class="board" id="g1">
+<figcaption>G1 상태, 맥: 처음 켰을 때<small>앱을 켜면 이 화면이 먼저 나옵니다. 인증 창은 단추를 누를 때만 뜨고, 못 본 것은 정상으로 세지 않습니다. 보호 목록을 등록하지 않았으면 왼쪽 메뉴에 표시가 남습니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1" aria-current="page">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록 <small>등록 안 함</small></a>
+</nav>
+<main class="pane">
+<header class="head"><h1>상태</h1><p>10:15에 읽음</p><button>새로 고침</button></header>
+<div class="notice "><p>막은 포트를 보려면 포트 규칙(pf)을 읽어야 합니다. 관리자 인증을 한 번 받습니다.</p><button>포트 규칙 읽기</button></div>
+<ul class="rows">
+<li><div>앱 방화벽</div><span class="ok">켜짐</span></li>
+<li><div>모두 차단</div><span class="sub">꺼짐</span></li>
+<li><div>은신 모드</div><span class="ok">켜짐</span></li>
+<li><div>포트 규칙(pf)</div><span class="warn">확인 안 함</span></li>
+</ul>
+<h2>연결을 기다리는 포트</h2>
+<table>
+<thead><tr><th>포트</th><th>프로토콜</th><th>받는 주소</th><th>프로그램</th><th>바깥 접속</th><th></th></tr></thead>
+<tbody>
+<tr><td>3000</td><td>TCP</td><td>모든 주소</td><td>예시서버.app</td><td><span class="bad">앱 방화벽이 막음</span></td><td><button>원인 보기</button></td></tr>
+<tr><td>8080</td><td>TCP</td><td>모든 주소</td><td>example-api</td><td><span class="warn">포트 규칙 확인 안 함</span></td><td></td></tr>
+<tr><td>9229</td><td>TCP</td><td>이 컴퓨터만</td><td>example-dev</td><td><span class="sub">바깥에서 접속 불가</span></td><td></td></tr>
+</tbody>
+</table>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g2">
+<figcaption>G2 상태, 맥: 포트 규칙을 읽은 뒤<small>읽은 값은 읽은 시각과 함께 창을 닫을 때까지 보여 줍니다. 다른 도구가 닫은 포트도 나옵니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1" aria-current="page">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>상태</h1><p>10:15에 읽음 · 포트 규칙 10:16</p><button>새로 고침</button></header>
+<ul class="rows">
+<li><div>앱 방화벽</div><span class="ok">켜짐</span></li>
+<li><div>모두 차단</div><span class="sub">꺼짐</span></li>
+<li><div>은신 모드</div><span class="ok">켜짐</span></li>
+<li><div>포트 규칙(pf)<p>닫은 포트 2개</p></div><span class="ok">켜짐</span></li>
+</ul>
+<h2>연결을 기다리는 포트</h2>
+<table>
+<thead><tr><th>포트</th><th>프로토콜</th><th>받는 주소</th><th>프로그램</th><th>바깥 접속</th><th></th></tr></thead>
+<tbody>
+<tr><td>3000</td><td>TCP</td><td>모든 주소</td><td>예시서버.app</td><td><span class="bad">앱 방화벽이 막음</span></td><td><button>원인 보기</button></td></tr>
+<tr><td>8080</td><td>TCP</td><td>모든 주소</td><td>example-api</td><td><span class="bad">포트 규칙이 막음</span></td><td><button>원인 보기</button></td></tr>
+<tr><td>9229</td><td>TCP</td><td>이 컴퓨터만</td><td>example-dev</td><td><span class="sub">바깥에서 접속 불가</span></td><td></td></tr>
+</tbody>
+</table>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g3">
+<figcaption>G3 상태, 윈도우<small>방화벽이 프로필마다 따로 켜집니다. 내용의 모양은 맥과 같고 창 제목 줄만 운영체제 것을 씁니다.</small></figcaption>
+<div class="window win">
+<div class="bar"><span>Hossam Firewall</span><b aria-hidden="true">─□✕</b></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1" aria-current="page">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>상태</h1><p>10:15에 읽음</p><button>새로 고침</button></header>
+<div class="notice warn"><p>공용 프로필이 꺼져 있어 공용 네트워크에서는 보호되지 않습니다.</p><button>방화벽 열기</button></div>
+<ul class="rows">
+<li><div>도메인 프로필</div><span class="ok">켜짐</span></li>
+<li><div>개인 프로필<p>지금 사용 중</p></div><span class="ok">켜짐</span></li>
+<li><div>공용 프로필</div><span class="bad">꺼짐</span></li>
+</ul>
+<h2>연결을 기다리는 포트</h2>
+<table>
+<thead><tr><th>포트</th><th>프로토콜</th><th>받는 주소</th><th>프로그램</th><th>바깥 접속</th><th></th></tr></thead>
+<tbody>
+<tr><td>3000</td><td>TCP</td><td>모든 주소</td><td>ExampleServer.exe</td><td><span class="bad">차단 규칙이 막음</span></td><td><button>원인 보기</button></td></tr>
+<tr><td>8080</td><td>TCP</td><td>모든 주소</td><td>example-api.exe</td><td><span class="ok">열림</span></td><td></td></tr>
+</tbody>
+</table>
+</main>
+</div>
+</div>
+</figure>
+</div>
+<h2 class="group">원인 찾기</h2>
+<div class="boards">
+<figure class="board" id="g4">
+<figcaption>G4 원인 찾기: 처음 화면<small>번호를 넣거나 지금 기다리는 포트를 바로 고릅니다. 상태 화면의 「원인 보기」를 누르면 이 단계 없이 결과가 나옵니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4" aria-current="page">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>원인 찾기</h1><p>어느 쪽이 접속을 막는지 차례로 봅니다</p></header>
+<form class="finder"><label for="port4">접속이 안 되는 포트 번호</label><input id="port4" type="text" inputmode="numeric" value=""><button type="button" class="main">검사</button></form>
+<h2>연결을 기다리는 포트에서 고르기</h2>
+<table>
+<thead><tr><th>포트</th><th>프로토콜</th><th>프로그램</th><th></th></tr></thead>
+<tbody>
+<tr><td>3000</td><td>TCP</td><td>예시서버.app</td><td><button>검사</button></td></tr>
+<tr><td>8080</td><td>TCP</td><td>example-api</td><td><button>검사</button></td></tr>
+<tr><td>9000</td><td>TCP</td><td>example-web</td><td><button>검사</button></td></tr>
+</tbody>
+</table>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g5">
+<figcaption>G5 원인 찾기, 맥: 앱 방화벽이 막음<small>포트 규칙은 열렸는데 앱 방화벽이 그 프로그램을 막은 경우입니다. 고치는 단추를 결론 바로 아래에 둡니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4" aria-current="page">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>원인 찾기</h1><p>10:16에 검사함</p></header>
+<form class="finder"><label for="port5">접속이 안 되는 포트 번호</label><input id="port5" type="text" inputmode="numeric" value="3000"><button type="button" class="main">검사</button></form>
+<div class="notice bad"><p><strong>앱 방화벽이 예시서버.app을 막고 있습니다.</strong><br>포트를 여는 것으로는 풀리지 않습니다. 앱을 허용해야 합니다.</p></div>
+<ol class="steps">
+<li><span>연결 대기</span><span class="ok">정상</span><span>예시서버.app이 모든 주소에서 기다림</span></li>
+<li><span>포트 규칙(pf)</span><span class="ok">정상</span><span>3000번을 막는 규칙 없음</span></li>
+<li><span>앱 방화벽</span><span class="bad">막음</span><span>예시서버.app이 차단으로 등록됨</span></li>
+</ol>
+<div class="actions"><button class="main">예시서버.app 허용</button><button>다시 검사</button></div>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g6">
+<figcaption>G6 원인 찾기, 윈도우: 차단 규칙이 막음<small>첫 실행 때 허용 창을 취소하면 생기는 차단 규칙을 찾아냅니다. 규칙을 끄는 확인 창은 G18입니다.</small></figcaption>
+<div class="window win">
+<div class="bar"><span>Hossam Firewall</span><b aria-hidden="true">─□✕</b></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4" aria-current="page">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>원인 찾기</h1><p>10:16에 검사함</p></header>
+<form class="finder"><label for="port6">접속이 안 되는 포트 번호</label><input id="port6" type="text" inputmode="numeric" value="3000"><button type="button" class="main">검사</button></form>
+<div class="notice bad"><p><strong>차단 규칙 2개가 ExampleServer.exe를 막고 있습니다.</strong><br>허용 규칙을 더해도 열리지 않습니다. 차단 규칙을 꺼야 합니다.</p></div>
+<ol class="steps">
+<li><span>연결 대기</span><span class="ok">정상</span><span>ExampleServer.exe가 모든 주소에서 기다림</span></li>
+<li><span>프로필</span><span class="ok">정상</span><span>개인 프로필 켜짐, 규칙이 적용됨</span></li>
+<li><span>차단 규칙</span><span class="bad">막음</span><span>ExampleServer.exe 차단 규칙 2개(TCP, UDP)</span></li>
+<li><span>허용 규칙</span><span class="sub">효과 없음</span><span>있지만 차단 규칙이 우선함</span></li>
+</ol>
+<div class="actions"><button class="main">차단 규칙 2개 끄기</button><button>규칙 자세히 보기</button><button>다시 검사</button></div>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g7">
+<figcaption>G7 원인 찾기: 이 컴퓨터는 원인이 아님<small>확인할 수 없는 바깥 원인은 단정하지 않습니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4" aria-current="page">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>원인 찾기</h1><p>10:17에 검사함</p></header>
+<form class="finder"><label for="port7">접속이 안 되는 포트 번호</label><input id="port7" type="text" inputmode="numeric" value="9000"><button type="button" class="main">검사</button></form>
+<div class="notice ok"><p><strong>이 컴퓨터의 방화벽은 원인이 아닙니다.</strong><br>공유기의 포트 전달 설정, 통신사나 회사 네트워크의 차단은 이 앱이 확인하지 못합니다.</p></div>
+<ol class="steps">
+<li><span>연결 대기</span><span class="ok">정상</span><span>example-web이 모든 주소에서 기다림</span></li>
+<li><span>포트 규칙(pf)</span><span class="ok">정상</span><span>9000번을 막는 규칙 없음</span></li>
+<li><span>앱 방화벽</span><span class="ok">정상</span><span>example-web 허용</span></li>
+</ol>
+<div class="actions"><button>다시 검사</button></div>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g8">
+<figcaption>G8 원인 찾기: 못 본 단계가 있음<small>권한이 없어 못 본 단계가 있으면 결론도 「확인한 범위」로 낮춥니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4" aria-current="page">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>원인 찾기</h1><p>10:15에 검사함</p></header>
+<form class="finder"><label for="port8">접속이 안 되는 포트 번호</label><input id="port8" type="text" inputmode="numeric" value="8080"><button type="button" class="main">검사</button></form>
+<div class="notice warn"><p><strong>확인한 범위에서는 막은 곳이 없습니다.</strong><br>포트 규칙을 아직 보지 못했습니다. 읽으려면 관리자 인증이 필요합니다.</p></div>
+<ol class="steps">
+<li><span>연결 대기</span><span class="ok">정상</span><span>example-api가 모든 주소에서 기다림</span></li>
+<li><span>포트 규칙(pf)</span><span class="warn">확인 못 함</span><span>관리자 권한 필요</span></li>
+<li><span>앱 방화벽</span><span class="ok">정상</span><span>example-api 허용</span></li>
+</ol>
+<div class="actions"><button class="main">포트 규칙까지 검사</button><button>다시 검사</button></div>
+</main>
+</div>
+</div>
+</figure>
+</div>
+<h2 class="group">포트</h2>
+<div class="boards">
+<figure class="board" id="g9">
+<figcaption>G9 포트, 맥<small>맥은 닫지 않은 포트가 열린 상태입니다. 다른 도구가 닫은 포트는 보여 주기만 합니다. 포트 규칙을 읽기 전에는 G1과 같은 안내 줄이 닫은 포트 자리에 나옵니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9" aria-current="page">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>포트</h1><p>10:15에 읽음 · 포트 규칙 10:16</p><button>새로 고침</button><button>포트 번호로 닫기</button></header>
+<h2>닫은 포트</h2>
+<table>
+<thead><tr><th>포트</th><th>프로토콜</th><th>유지</th><th>닫은 곳</th><th></th></tr></thead>
+<tbody>
+<tr><td>8080</td><td>TCP·UDP</td><td>재부팅까지</td><td>이 앱</td><td><button>열기</button></td></tr>
+<tr><td>5432</td><td>TCP·UDP</td><td>재부팅까지</td><td>다른 도구<small>com.apple/port-5432</small></td><td><span class="sub">이 앱에서 풀 수 없음</span></td></tr>
+</tbody>
+</table>
+<h2>연결을 기다리는 포트</h2>
+<table>
+<thead><tr><th>포트</th><th>프로토콜</th><th>받는 주소</th><th>프로그램</th><th>바깥 접속</th><th></th></tr></thead>
+<tbody>
+<tr><td>22</td><td>TCP</td><td>모든 주소</td><td>SSH<small>보호 포트</small></td><td><span class="ok">열림</span></td><td><button>닫기</button></td></tr>
+<tr><td>3000</td><td>TCP</td><td>모든 주소</td><td>예시서버.app</td><td><span class="bad">앱 방화벽이 막음</span></td><td><button>원인 보기</button></td></tr>
+<tr><td>9000</td><td>TCP</td><td>모든 주소</td><td>example-web</td><td><span class="ok">열림</span></td><td><button>닫기</button></td></tr>
+</tbody>
+</table>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g10">
+<figcaption>G10 포트, 윈도우<small>윈도우는 들어오는 연결이 기본으로 막힙니다. 회사 정책이 넣은 규칙은 단추 없이 보여 주기만 합니다.</small></figcaption>
+<div class="window win">
+<div class="bar"><span>Hossam Firewall</span><b aria-hidden="true">─□✕</b></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9" aria-current="page">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>포트</h1><p>10:15에 읽음</p><button>새로 고침</button><button class="main">포트 열기</button></header>
+<h2>포트 규칙</h2>
+<table>
+<thead><tr><th>포트</th><th>프로토콜</th><th>동작</th><th>유지</th><th>넣은 곳</th><th></th></tr></thead>
+<tbody>
+<tr><td>8080</td><td>TCP</td><td>허용</td><td>재부팅까지</td><td>이 앱</td><td><button>닫기</button></td></tr>
+<tr><td>5000</td><td>TCP</td><td><span class="bad">차단</span></td><td>계속</td><td>이 앱</td><td><button>열기</button></td></tr>
+<tr><td>8443</td><td>TCP</td><td>허용</td><td>계속</td><td>그룹 정책</td><td><span class="sub">바꿀 수 없음</span></td></tr>
+</tbody>
+</table>
+<h2>연결을 기다리는 포트</h2>
+<table>
+<thead><tr><th>포트</th><th>프로토콜</th><th>받는 주소</th><th>프로그램</th><th>바깥 접속</th><th></th></tr></thead>
+<tbody>
+<tr><td>3000</td><td>TCP</td><td>모든 주소</td><td>ExampleServer.exe</td><td><span class="bad">차단 규칙이 막음</span></td><td><button>원인 보기</button></td></tr>
+<tr><td>3389</td><td>TCP</td><td>모든 주소</td><td>원격 데스크톱<small>보호 포트</small></td><td><span class="ok">열림</span></td><td><button>닫기</button></td></tr>
+<tr><td>8080</td><td>TCP</td><td>모든 주소</td><td>example-api.exe</td><td><span class="ok">열림</span></td><td><button>닫기</button></td></tr>
+</tbody>
+</table>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g11">
+<figcaption>G11 포트 닫기, 맥<small>8080번을 닫기 전입니다. 값을 고르면 「바뀔 내용」이 바로 따라 바뀝니다. 포트 규칙을 아직 읽지 않았으면 지금 값에 「확인 안 함」이라고 적습니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="포트 닫기">
+<h2>포트 닫기</h2>
+<label class="field"><span>포트 번호</span><input type="text" value="8080"></label>
+<div class="field"><span>프로토콜</span><div class="choice" role="radiogroup" aria-label="프로토콜"><label><input type="radio" name="proto11" checked>둘 다</label><label><input type="radio" name="proto11">TCP</label><label><input type="radio" name="proto11">UDP</label></div></div>
+<div class="field"><span>유지</span><div class="choice" role="radiogroup" aria-label="유지"><label><input type="radio" name="keep11" checked>재부팅까지</label><label><input type="radio" name="keep11">계속</label></div></div>
+<dl class="change">
+<div><dt>바깥 접속</dt><dd>열림 → <span class="bad">막힘</span></dd></div>
+<div><dt>이 컴퓨터 안</dt><dd>그대로 열림 (localhost)</dd></div>
+<div><dt>쓰는 프로그램</dt><dd>example-api</dd></div>
+</dl>
+<p class="sub">다음 단계에서 관리자 인증을 받습니다.</p>
+<div class="actions"><button>취소</button><button class="main">8080번 닫기</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g12">
+<figcaption>G12 「계속」을 처음 고를 때, 맥<small>재부팅 뒤에도 유지하려면 부팅 작업 하나가 필요합니다. 설치할 파일을 먼저 보여 줍니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="포트 닫기">
+<h2>포트 닫기</h2>
+<label class="field"><span>포트 번호</span><input type="text" value="8080"></label>
+<div class="field"><span>프로토콜</span><div class="choice" role="radiogroup" aria-label="프로토콜"><label><input type="radio" name="proto12" checked>둘 다</label><label><input type="radio" name="proto12">TCP</label><label><input type="radio" name="proto12">UDP</label></div></div>
+<div class="field"><span>유지</span><div class="choice" role="radiogroup" aria-label="유지"><label><input type="radio" name="keep12">재부팅까지</label><label><input type="radio" name="keep12" checked>계속</label></div></div>
+<dl class="change">
+<div><dt>바깥 접속</dt><dd>열림 → <span class="bad">막힘</span></dd></div>
+<div><dt>이 컴퓨터 안</dt><dd>그대로 열림 (localhost)</dd></div>
+<div><dt>쓰는 프로그램</dt><dd>example-api</dd></div>
+</dl>
+<div class="notice warn"><p><strong>부팅 작업을 하나 설치합니다.</strong><br>재부팅할 때마다 닫은 포트를 다시 닫습니다. 만들 파일은 /Library/LaunchDaemons 아래의 부팅 작업과 /Library/Application Support/hossam-firewall/keep.conf입니다.</p></div>
+<div class="actions"><button>취소</button><button class="main">설치하고 8080번 닫기</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g13">
+<figcaption>G13 보호 포트 닫기<small>번호를 똑같이 입력해야 단추가 켜집니다. AI의 명령은 이 창 없이 거절됩니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="22번 포트 닫기">
+<h2>22번 포트 닫기</h2>
+<div class="notice bad"><p><strong>위험: 22번은 보호 포트입니다 (SSH).</strong><br>닫으면 원격으로 이 컴퓨터에 다시 들어오지 못할 수 있습니다. 지금 SSH로 접속해 있다면 이 연결도 끊길 수 있습니다.</p></div>
+<dl class="change">
+<div><dt>바깥 접속</dt><dd>열림 → <span class="bad">막힘</span></dd></div>
+<div><dt>유지</dt><dd>재부팅까지</dd></div>
+</dl>
+<label class="retype">그래도 닫으려면 포트 번호 22를 다시 입력하세요.<input type="text" value="2" aria-invalid="true"></label>
+<p class="bad">번호가 다릅니다.</p>
+<div class="actions"><button>취소</button><button class="danger" disabled>22번 닫기</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g14">
+<figcaption>G14 포트 열기, 윈도우<small>「계속」으로 닫아 둔 포트는 「재부팅까지」만 열 수 없어 그 선택지를 잠그고 까닭을 적습니다. 닫아 두지 않은 포트는 둘 다 고를 수 있고 처음 값은 「재부팅까지」입니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="포트 열기">
+<h2>포트 열기</h2>
+<label class="field"><span>포트 번호</span><input type="text" value="5000"></label>
+<div class="field"><span>프로토콜</span><div class="choice" role="radiogroup" aria-label="프로토콜"><label><input type="radio" name="proto14">둘 다</label><label><input type="radio" name="proto14" checked>TCP</label><label><input type="radio" name="proto14">UDP</label></div></div>
+<div class="field"><span>유지</span><div class="choice" role="radiogroup" aria-label="유지"><label><input type="radio" name="keep14" disabled>재부팅까지</label><label><input type="radio" name="keep14" checked>계속</label></div></div>
+<p class="sub">5000번은 「계속」으로 닫혀 있습니다. 차단 규칙을 지우면 되살릴 수 없어 「재부팅까지」는 고를 수 없습니다.</p>
+<dl class="change">
+<div><dt>바깥 접속</dt><dd>막힘 → <span class="ok">열림</span></dd></div>
+<div><dt>프로필</dt><dd>개인 (지금 사용 중)</dd></div>
+<div><dt>다른 차단 규칙</dt><dd>없음</dd></div>
+</dl>
+<div class="actions"><button>취소</button><button class="main">5000번 열기</button></div>
+</dialog>
+</div>
+</figure>
+</div>
+<h2 class="group">앱</h2>
+<div class="boards">
+<figure class="board" id="g15">
+<figcaption>G15 앱<small>맥은 앱 단위로, 윈도우는 프로그램 경로 단위로 같은 화면을 씁니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15" aria-current="page">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>앱</h1><p>5개 · 10:15에 읽음</p><button>새로 고침</button><button>앱 추가</button></header>
+<p><input type="search" aria-label="앱 찾기" placeholder="앱 찾기" value=""></p>
+<table>
+<thead><tr><th>앱</th><th>들어오는 연결</th><th>지금 쓰는 포트</th><th></th></tr></thead>
+<tbody>
+<tr><td>예시서버.app</td><td><span class="bad">차단</span></td><td>3000</td><td><button>허용</button></td></tr>
+<tr><td>example-api</td><td><span class="ok">허용</span></td><td>8080</td><td><button>차단</button></td></tr>
+<tr><td>example-web</td><td><span class="ok">허용</span></td><td>9000</td><td><button>차단</button></td></tr>
+<tr><td>예시원격.app<small>보호 앱</small></td><td><span class="ok">허용</span></td><td>7000</td><td><button>차단</button></td></tr>
+<tr><td>예시메신저.app</td><td><span class="bad">차단</span></td><td></td><td><button>허용</button></td></tr>
+</tbody>
+</table>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g16">
+<figcaption>G16 앱: 맞는 앱 없음<small>글자를 치면 바로 걸러집니다. 없으면 다음에 할 일을 알립니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15" aria-current="page">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>앱</h1><p>5개 중 0개 · 10:15에 읽음</p><button>새로 고침</button><button>앱 추가</button></header>
+<p><input type="search" aria-label="앱 찾기" placeholder="앱 찾기" value="없는앱"></p>
+<div class="empty"><strong>맞는 앱이 없습니다.</strong><p>글자를 지우거나 앱 파일을 직접 고르세요.</p><div class="actions"><button>글자 지우기</button><button>앱 추가</button></div></div>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g17">
+<figcaption>G17 보호 앱 차단<small>포트와 같은 방식으로 앱 이름을 다시 입력합니다. 이름이 맞아 단추가 켜진 모습입니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="예시원격.app 차단">
+<h2>예시원격.app 차단</h2>
+<div class="notice bad"><p><strong>위험: 예시원격.app은 보호 앱입니다.</strong><br>이 앱이 받는 바깥 접속이 모두 막힙니다. 원격으로 이 컴퓨터에 다시 들어오지 못할 수 있습니다.</p></div>
+<dl class="change">
+<div><dt>들어오는 연결</dt><dd>허용 → <span class="bad">차단</span></dd></div>
+</dl>
+<label class="retype">그래도 차단하려면 앱 이름 예시원격.app을 다시 입력하세요.<input type="text" value="예시원격.app"></label>
+<div class="actions"><button>취소</button><button class="danger">예시원격.app 차단</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g18">
+<figcaption>G18 다른 프로그램의 차단 규칙 끄기, 윈도우<small>규칙을 지우지 않고 끄므로 되돌릴 수 있습니다. 원인 찾기나 포트 열기에서 막는 규칙을 만나면 나옵니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="차단 규칙 2개 끄기">
+<h2>차단 규칙 2개 끄기</h2>
+<table>
+<thead><tr><th>규칙</th><th>프로토콜</th><th>프로그램</th></tr></thead>
+<tbody>
+<tr><td>ExampleServer</td><td>TCP</td><td>ExampleServer.exe</td></tr>
+<tr><td>ExampleServer</td><td>UDP</td><td>ExampleServer.exe</td></tr>
+</tbody>
+</table>
+<dl class="change">
+<div><dt>규칙 상태</dt><dd>켜짐 → 꺼짐</dd></div>
+<div><dt>ExampleServer.exe</dt><dd>막힘 → <span class="ok">허용 규칙대로 열림</span></dd></div>
+</dl>
+<div class="actions"><button>취소</button><button class="main">규칙 2개 끄기</button></div>
+</dialog>
+</div>
+</figure>
+</div>
+<h2 class="group">방화벽</h2>
+<div class="boards">
+<figure class="board" id="g19">
+<figcaption>G19 방화벽, 맥<small>스위치를 누르면 확인 창이 먼저 뜹니다. 스위치는 바뀐 값을 다시 읽어 확인한 뒤에만 움직입니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19" aria-current="page">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>방화벽</h1><p>10:15에 읽음</p><button>새로 고침</button></header>
+<ul class="rows">
+<li><div>앱 방화벽<p>앱마다 들어오는 연결을 허용하거나 막습니다.</p></div><span class="ok">켜짐</span><button class="switch" role="switch" aria-checked="true" aria-label="앱 방화벽"></button></li>
+<li><div>모두 차단<p>허용한 앱까지 들어오는 연결을 막습니다.</p></div><span class="sub">꺼짐</span><button class="switch" role="switch" aria-checked="false" aria-label="모두 차단"></button></li>
+<li><div>은신 모드<p>ping 같은 탐색 요청에 응답하지 않습니다.</p></div><span class="sub">꺼짐</span><button class="switch" role="switch" aria-checked="false" aria-label="은신 모드"></button></li>
+</ul>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g20">
+<figcaption>G20 방화벽, 윈도우<small>프로필만 켜고 끄며 방화벽 서비스는 건드리지 않습니다. 회사가 관리하는 컴퓨터에는 안내 줄이 붙습니다.</small></figcaption>
+<div class="window win">
+<div class="bar"><span>Hossam Firewall</span><b aria-hidden="true">─□✕</b></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19" aria-current="page">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>방화벽</h1><p>10:15에 읽음</p><button>새로 고침</button></header>
+<div class="notice warn"><p>회사의 그룹 정책이 적용된 컴퓨터입니다. 아래는 이 컴퓨터의 설정값이며 실제로 적용된 값과 다를 수 있습니다.</p></div>
+<ul class="rows">
+<li><div>도메인 프로필<p>회사 도메인에 연결했을 때</p></div><span class="ok">켜짐</span><button class="switch" role="switch" aria-checked="true" aria-label="도메인 프로필"></button></li>
+<li><div>개인 프로필 <span class="sub">· 지금 사용 중</span><p>집이나 믿는 네트워크</p></div><span class="ok">켜짐</span><button class="switch" role="switch" aria-checked="true" aria-label="개인 프로필"></button></li>
+<li><div>공용 프로필<p>카페나 공항 같은 네트워크</p></div><span class="sub">꺼짐</span><button class="switch" role="switch" aria-checked="false" aria-label="공용 프로필"></button></li>
+</ul>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g21">
+<figcaption>G21 모두 차단 켜기, 맥<small>포트를 직접 말하지 않아도 보호 대상이 끊기는지 검사합니다. 앱 방화벽 켜기와 되돌리기도 같은 창을 씁니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="모두 차단 켜기">
+<h2>모두 차단 켜기</h2>
+<div class="notice bad"><p><strong>위험: 보호 대상 2개가 막힙니다.</strong><br>22번(SSH)과 예시원격.app(원격 접속 앱)입니다. 원격으로 이 컴퓨터에 다시 들어오지 못할 수 있습니다.</p></div>
+<dl class="change">
+<div><dt>모두 차단</dt><dd>꺼짐 → 켜짐</dd></div>
+<div><dt>허용한 앱의 접속</dt><dd>받음 → <span class="bad">막힘</span></dd></div>
+</dl>
+<label class="retype">그래도 켜려면 22를 다시 입력하세요.<input type="text"></label>
+<div class="actions"><button>취소</button><button class="danger" disabled>모두 차단 켜기</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g22">
+<figcaption>G22 은신 모드 켜기, 맥<small>허용된 앱의 접속은 막지 않아 다시 입력을 받지 않습니다. 끄기도 같은 순서입니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="은신 모드 켜기">
+<h2>은신 모드 켜기</h2>
+<dl class="change">
+<div><dt>은신 모드</dt><dd>꺼짐 → <span class="ok">켜짐</span></dd></div>
+<div><dt>ping 같은 탐색 요청</dt><dd>응답함 → 응답하지 않음</dd></div>
+<div><dt>허용된 앱의 접속</dt><dd>그대로 받음</dd></div>
+</dl>
+<div class="notice warn"><p>ping으로 확인하는 도구에는 이 컴퓨터가 꺼진 것처럼 보일 수 있습니다.</p></div>
+<div class="actions"><button>취소</button><button class="main">은신 모드 켜기</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g23">
+<figcaption>G23 프로필 끄기, 윈도우<small>한 프로그램만 막힌 경우를 위해 원인 찾기로 가는 단추를 함께 둡니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="개인 프로필 끄기">
+<h2>개인 프로필 끄기</h2>
+<div class="notice warn"><p><strong>지금 네트워크에서 들어오는 연결을 막지 않게 됩니다.</strong><br>Microsoft는 방화벽을 끄지 않기를 권합니다. 한 프로그램만 막혔다면 원인 찾기를 먼저 써 보세요.</p></div>
+<dl class="change">
+<div><dt>개인 프로필</dt><dd>켜짐 → <span class="bad">꺼짐</span></dd></div>
+</dl>
+<div class="actions"><button>원인 찾기로 가기</button><button>취소</button><button class="danger">개인 프로필 끄기</button></div>
+</dialog>
+</div>
+</figure>
+</div>
+<h2 class="group">변경 기록</h2>
+<div class="boards">
+<figure class="board" id="g24">
+<figcaption>G24 변경 기록<small>이 앱이 바꾼 것만 나옵니다. 적용됨인 줄에만 되돌리기 단추가 있습니다. 바꾸는 도중에 앱이 꺼진 일은 「확인 필요」로 남습니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24" aria-current="page">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>변경 기록</h1><p>이 앱이 바꾼 것만 보입니다</p><button>새로 고침</button></header>
+<table>
+<thead><tr><th>번호</th><th>때</th><th>한 곳</th><th>바꾼 것</th><th>상태</th><th></th></tr></thead>
+<tbody>
+<tr><td>12</td><td>12-22 10:15</td><td>화면</td><td>포트 8080 닫기</td><td><span class="ok">적용됨</span></td><td><button>되돌리기</button></td></tr>
+<tr><td>11</td><td>12-22 09:40</td><td>명령</td><td>예시메신저.app 차단</td><td><span class="ok">적용됨</span></td><td><button>되돌리기</button></td></tr>
+<tr><td>10</td><td>12-21 18:02</td><td>명령</td><td>포트 5000 닫기</td><td><span class="sub">되돌림</span></td><td></td></tr>
+<tr><td>9</td><td>12-21 17:30</td><td>화면</td><td>포트 7000 닫기</td><td><span class="sub">재부팅으로 풀림</span></td><td></td></tr>
+<tr><td>8</td><td>12-21 17:28</td><td>명령</td><td>포트 7000 닫기</td><td><span class="warn">실패(인증 취소)</span></td><td></td></tr>
+<tr><td>7</td><td>12-21 17:02</td><td>명령</td><td>포트 6000 닫기</td><td><span class="warn">확인 필요(도중에 멈춤)</span></td><td></td></tr>
+</tbody>
+</table>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g25">
+<figcaption>G25 변경 기록: 빈 상태<small>처음 쓰는 사람이 다음에 할 일을 알 수 있게 합니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24" aria-current="page">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>변경 기록</h1><p>이 앱이 바꾼 것만 보입니다</p><button>새로 고침</button></header>
+<div class="empty"><strong>아직 이 앱으로 바꾼 것이 없습니다.</strong><p>포트나 앱을 바꾸면 여기에 남고 한 건씩 되돌릴 수 있습니다.</p><div class="actions"><button>포트로 가기</button><button>앱으로 가기</button></div></div>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g26">
+<figcaption>G26 되돌리기 확인<small>한 건씩 되돌리고, 되돌린 일도 기록으로 남깁니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="기록 12번 되돌리기">
+<h2>기록 12번 되돌리기</h2>
+<p>포트 8080 닫기 · 12-22 10:15</p>
+<dl class="change">
+<div><dt>바깥 접속</dt><dd>막힘 → <span class="ok">열림</span></dd></div>
+<div><dt>지금 상태</dt><dd>기록과 같음</dd></div>
+</dl>
+<div class="actions"><button>취소</button><button class="main">되돌리기</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g27">
+<figcaption>G27 되돌리기: 다른 곳에서 바뀜<small>덮어쓰지 않고 멈춘 뒤 두 값을 보여 줍니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="되돌리지 않았습니다">
+<h2>되돌리지 않았습니다</h2>
+<p>기록 11번 뒤에 다른 곳에서 바뀌었습니다. 시스템 설정이나 다른 프로그램이 바꿨을 수 있습니다. 아무것도 바꾸지 않았습니다.</p>
+<dl class="change">
+<div><dt>대상</dt><dd>예시메신저.app</dd></div>
+<div><dt>이 앱이 바꾼 값</dt><dd>차단</dd></div>
+<div><dt>지금 값</dt><dd>허용</dd></div>
+</dl>
+<div class="actions"><button>닫기</button><button class="main">앱 화면에서 직접 바꾸기</button></div>
+</dialog>
+</div>
+</figure>
+</div>
+<h2 class="group">보호 목록과 첫 실행</h2>
+<div class="boards">
+<figure class="board" id="g28">
+<figcaption>G28 보호 목록<small>사람만 이 화면에서 바꿀 수 있고 바꿀 때마다 관리자 인증을 받습니다. 내장값은 뺄 수 없습니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28" aria-current="page">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>보호 목록</h1><p>막으면 원격 접속이 끊기는 포트와 앱</p><button>포트 추가</button><button>앱 추가</button></header>
+<table>
+<thead><tr><th>대상</th><th>종류</th><th>설명</th><th>등록</th><th></th></tr></thead>
+<tbody>
+<tr><td>22</td><td>포트</td><td>SSH</td><td>내장</td><td></td></tr>
+<tr><td>3389</td><td>포트</td><td>원격 데스크톱</td><td>내장</td><td></td></tr>
+<tr><td>7000</td><td>포트</td><td>원격 접속 앱의 포트</td><td>직접 등록</td><td><button>고치기</button> <button>빼기</button></td></tr>
+<tr><td>예시원격.app</td><td>앱</td><td>원격 접속 앱</td><td>직접 등록</td><td><button>고치기</button> <button>빼기</button></td></tr>
+</tbody>
+</table>
+<p class="sub">AI와 다른 프로그램은 이 앱의 명령으로 목록을 볼 수만 있습니다.</p>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g29">
+<figcaption>G29 보호 목록에 포트 추가<small>고치기와 빼기도 같은 창과 같은 인증을 씁니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="보호할 포트 추가">
+<h2>보호할 포트 추가</h2>
+<label class="field"><span>포트 번호</span><input type="text" value="7000"></label>
+<label class="field"><span>설명</span><input type="text" value="원격 접속 앱의 포트"></label>
+<p class="sub">보호 목록은 관리자만 바꿀 수 있어 매번 인증을 받습니다.</p>
+<div class="actions"><button>취소</button><button class="main">추가</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g30">
+<figcaption>G30 첫 실행: 보호할 포트와 앱 등록<small>설치한 뒤 처음 켤 때 한 번 나옵니다. 건너뛰면 내장값만 보호되고 왼쪽 메뉴에 「등록 안 함」이 남습니다(G1).</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app full">
+<main class="first">
+<h1>원격 접속에 쓰는 것을 골라 주세요</h1>
+<p>등록해 두면 실수로 막아 원격 접속이 끊기는 일을 줄일 수 있습니다.</p>
+<div class="notice warn"><p>등록하기 전에는 SSH 22번과 원격 데스크톱 3389번만 보호합니다.</p></div>
+<h2>연결을 기다리는 프로그램</h2>
+<table>
+<thead><tr><th>프로그램</th><th>포트</th></tr></thead>
+<tbody>
+<tr><td><label><input type="checkbox" checked> 예시원격.app</label></td><td>7000 TCP</td></tr>
+<tr><td><label><input type="checkbox"> 예시서버.app</label></td><td>3000 TCP</td></tr>
+<tr><td><label><input type="checkbox"> example-api</label></td><td>8080 TCP</td></tr>
+</tbody>
+</table>
+<p><button>포트 직접 입력</button> <button>앱 직접 고르기</button></p>
+<p class="sub">등록할 때 관리자 인증을 한 번 받습니다.</p>
+<div class="actions"><button>건너뛰기</button><button class="main">예시원격.app과 7000번 등록</button></div>
+</main>
+</div>
+</div>
+</figure>
+</div>
+<h2 class="group">권한 상승, 진행 중, 오류</h2>
+<div class="boards">
+<figure class="board" id="g31">
+<figcaption>G31 권한 상승 대기, 맥<small>아래 창은 macOS가 띄우며 모양과 문구는 macOS 판에 따라 다릅니다. 앱은 암호를 받지도 저장하지도 않습니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="8080번 닫기">
+<h2>8080번 닫기</h2>
+<p><span class="now">기다리는 중</span> macOS 인증 창에서 승인하세요.</p>
+<p class="sub">60초 안에 승인하지 않으면 아무것도 바꾸지 않고 끝냅니다. 그만두려면 그 창에서 취소하세요.</p>
+</dialog>
+<div class="os">
+<p><strong>osascript이(가) 변경하려고 합니다.</strong></p>
+<p>hossam-firewall: 8080번 포트를 닫습니다.</p>
+<p>허용하려면 관리자 이름과 암호를 입력하십시오.</p>
+<input type="text" aria-label="사용자 이름" placeholder="사용자 이름"><input type="text" aria-label="암호" placeholder="암호">
+<div class="actions"><button>취소</button><button class="main">확인</button></div>
+</div>
+</div>
+</figure>
+<figure class="board" id="g32">
+<figcaption>G32 권한 상승 대기, 윈도우<small>아래 창은 윈도우가 띄웁니다. 서명하지 않은 앱이면 게시자가 「알 수 없음」으로 나옵니다. UAC 창에는 바꿀 내용이 나오지 않아 앱 창에 적어 둡니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="8080번 열기">
+<h2>8080번 열기</h2>
+<dl class="change">
+<div><dt>바뀔 내용</dt><dd>8080 TCP 들어오는 연결 허용</dd></div>
+<div><dt>유지</dt><dd>재부팅까지</dd></div>
+</dl>
+<p><span class="now">기다리는 중</span> 사용자 계정 컨트롤 창에서 승인하세요.</p>
+<p class="sub">60초 안에 승인하지 않으면 아무것도 바꾸지 않고 끝냅니다. 그만두려면 그 창에서 취소하세요.</p>
+</dialog>
+<div class="os uac">
+<p>사용자 계정 컨트롤</p>
+<div>
+<p><strong>이 앱이 디바이스를 변경할 수 있도록 허용하시겠어요?</strong></p>
+<p>hossam-firewall.exe<br>게시자: 알 수 없음</p>
+<div class="actions"><button>예</button><button>아니요</button></div>
+</div>
+</div>
+</div>
+</figure>
+<figure class="board" id="g33">
+<figcaption>G33 적용 중<small>인증을 받은 뒤의 모습입니다. 끝날 때까지 다른 변경과 창 닫기를 막습니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="8080번 닫기">
+<h2>8080번 닫기</h2>
+<ol class="steps">
+<li><span>관리자 인증</span><span class="ok">완료</span><span></span></li>
+<li><span>적용</span><span class="ok">완료</span><span></span></li>
+<li><span>다시 읽어 확인</span><span class="now">진행 중</span><span></span></li>
+<li><span>기록</span><span class="sub">대기</span><span></span></li>
+</ol>
+<div class="actions"><button disabled>닫기</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g34">
+<figcaption>G34 완료 알림<small>확인까지 마친 뒤 대화상자가 닫히고 오른쪽 아래에 뜹니다. 5초 뒤 사라지며 기록에는 계속 남습니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9" aria-current="page">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>포트</h1><p>10:15에 읽음 · 포트 규칙 10:16</p><button>새로 고침</button><button>포트 번호로 닫기</button></header>
+<h2>닫은 포트</h2>
+<table>
+<thead><tr><th>포트</th><th>프로토콜</th><th>유지</th><th>닫은 곳</th><th></th></tr></thead>
+<tbody>
+<tr><td>8080</td><td>TCP·UDP</td><td>재부팅까지</td><td>이 앱</td><td><button>열기</button></td></tr>
+</tbody>
+</table>
+<div class="toast" role="status"><p><span class="ok">완료</span> 8080번을 닫았습니다. 기록 12번</p><button>기록 보기</button></div>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g35">
+<figcaption>G35 오류: 인증을 받지 못함<small>취소, 암호 틀림, 60초 초과가 모두 이 창입니다. 바뀐 것이 없다는 사실을 먼저 알립니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="바꾸지 못했습니다">
+<h2>바꾸지 못했습니다</h2>
+<div class="notice bad"><p><strong>관리자 인증을 받지 못했습니다.</strong><br>8080번은 바뀌지 않았습니다.</p></div>
+<p>이 계정이 관리자인지 확인하고 다시 시도하세요.</p>
+<div class="actions"><button>닫기</button><button class="main">다시 시도</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g36">
+<figcaption>G36 오류: 적용한 값이 다름<small>앱이 바꿨지만 다시 읽은 값이 다른 경우입니다. 성공으로 말하지 않고 실패로 기록합니다.</small></figcaption>
+<div class="stage">
+<dialog open class="dialog" aria-label="적용을 확인하지 못했습니다">
+<h2>적용을 확인하지 못했습니다</h2>
+<div class="notice bad"><p><strong>다시 읽은 값이 원하는 값과 다릅니다.</strong><br>은신 모드가 켜지지 않았습니다. 앱 방화벽이 꺼져 있으면 켜지지 않을 수 있습니다.</p></div>
+<dl class="change">
+<div><dt>원하는 값</dt><dd>켜짐</dd></div>
+<div><dt>지금 값</dt><dd>꺼짐</dd></div>
+</dl>
+<div class="actions"><button>닫기</button><button class="main">방화벽 화면 보기</button></div>
+</dialog>
+</div>
+</figure>
+<figure class="board" id="g37">
+<figcaption>G37 읽는 중<small>단계만 보여 주고 숫자 진행률은 넣지 않습니다. 읽는 일은 언제든 멈출 수 있습니다.</small></figcaption>
+<div class="window win">
+<div class="bar"><span>Hossam Firewall</span><b aria-hidden="true">─□✕</b></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9" aria-current="page">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>포트</h1><p>읽는 중</p><button>멈추기</button></header>
+<ol class="steps">
+<li><span>프로필</span><span class="ok">완료</span><span></span></li>
+<li><span>기다리는 포트</span><span class="ok">완료</span><span></span></li>
+<li><span>규칙</span><span class="now">진행 중</span><span>규칙이 많으면 시간이 걸립니다</span></li>
+<li><span>맞춰 보기</span><span class="sub">대기</span><span>규칙과 프로그램</span></li>
+</ol>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g38">
+<figcaption>G38 안내 줄 모음<small>화면 위쪽에 필요한 것만 나옵니다. 여기서는 모양을 보려고 한꺼번에 두었습니다.</small></figcaption>
+<div class="window mac">
+<div class="bar"><i></i><i></i><i></i><span>Hossam Firewall</span></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15" aria-current="page">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>앱</h1><p>10:15에 읽음</p><button>새로 고침</button></header>
+<div class="notice warn"><p><strong>앱 밖에서 바뀌었습니다.</strong> 예시메신저.app이 차단에서 허용으로 바뀌어 새 값으로 보여 줍니다.</p><button>확인</button></div>
+<div class="notice warn"><p><strong>일부만 읽었습니다.</strong> 규칙 3개의 내용을 읽지 못해 목록에서 뺐습니다.</p><button>자세히</button></div>
+<div class="notice "><p><strong>다른 변경이 진행 중입니다.</strong> 명령으로 시작한 변경이 끝난 뒤 다시 시도하세요.</p><button>다시 시도</button></div>
+<div class="notice warn"><p><strong>보호 목록을 등록하지 않았습니다.</strong> SSH 22번과 원격 데스크톱 3389번만 보호합니다.</p><button>등록</button></div>
+<div class="notice bad"><p><strong>보호 목록 파일을 믿을 수 없습니다.</strong> 일반 사용자가 고칠 수 있거나 내용이 깨졌습니다. 다시 등록할 때까지 막는 변경을 모두 잠급니다.</p><button>다시 등록</button></div>
+</main>
+</div>
+</div>
+</figure>
+<figure class="board" id="g39">
+<figcaption>G39 방화벽 서비스 중지, 윈도우<small>서비스가 멈추면 상태를 읽을 수 없습니다. 이 앱은 서비스를 켜거나 끄지 않습니다.</small></figcaption>
+<div class="window win">
+<div class="bar"><span>Hossam Firewall</span><b aria-hidden="true">─□✕</b></div>
+<div class="app">
+<nav class="side" aria-label="기능">
+<a href="#g1" aria-current="page">상태</a>
+<a href="#g4">원인 찾기</a>
+<a href="#g9">포트</a>
+<a href="#g15">앱</a>
+<a href="#g19">방화벽</a>
+<a href="#g24">변경 기록</a>
+<a href="#g28">보호 목록</a>
+</nav>
+<main class="pane">
+<header class="head"><h1>상태</h1><p>읽지 못함</p><button>새로 고침</button></header>
+<div class="empty"><strong>Windows 방화벽 서비스가 멈춰 있습니다.</strong><p>상태를 읽을 수 없습니다. 윈도우의 「서비스」에서 Windows Defender Firewall을 시작한 뒤 다시 읽으세요.</p><div class="actions"><button class="main">다시 읽기</button></div></div>
+</main>
+</div>
+</div>
+</figure>
+</div>
+</body>
+</html>
