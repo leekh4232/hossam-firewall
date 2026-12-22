@@ -158,7 +158,14 @@ pub fn apply(request: Request, confirming: &dyn Fn()) -> Result<Applied> {
     // 유지 기간은 포트 규칙에만 있다.
     let keep = request.keep || !plan.change.is_port();
     let mut record = history.begin(request.via, recorded, keep)?;
-    let result = execute(&plan, &request, &mut record, confirming);
+    let result = match execute(&plan, &request, &mut record, confirming) {
+        // 사람이 그만둔 변경은 바뀐 것도 실패한 것도 아니라 기록하지 않는다.
+        Err(e) if e.code == "auth_canceled" => {
+            history.discard(record.id)?;
+            return Err(e);
+        }
+        result => result,
+    };
     match &result {
         Ok(_) if record.before == record.after => {
             history.discard(record.id)?;

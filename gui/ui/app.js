@@ -29,13 +29,29 @@ const s = {
 };
 
 let dialog = null;
+/** 한글을 조합하는 중에 입력 칸을 바꾸면 글자가 깨진다. */
 let composing = false;
-/** 한글을 조합하는 동안 미룬 그리기가 있는지 */
+/** 누르고 있는 단추를 다시 만들면 손을 뗄 때 클릭이 생기지 않는다. */
+let pressed = false;
+/** 조합하거나 누르는 동안 미룬 그리기가 있는지 */
 let delayed = false;
 
 // 그리기
 
-/** 한글을 조합하는 중에 입력 칸을 바꾸면 글자가 깨지므로 끝난 뒤에 그린다. */
+/** 지금 그리면 안 되면 미뤄 두고 `true`를 낸다. */
+function hold() {
+  const held = composing || pressed;
+  if (held) delayed = true;
+  return held;
+}
+
+function resume() {
+  if (!delayed || composing || pressed) return;
+  delayed = false;
+  render();
+  renderDialog();
+}
+
 function draw(element, content) {
   const active = element.contains(document.activeElement) ? document.activeElement : null;
   const { id, selectionStart, selectionEnd } = active ?? {};
@@ -47,10 +63,7 @@ function draw(element, content) {
 }
 
 function render() {
-  if (composing) {
-    delayed = true;
-    return;
-  }
+  if (hold()) return;
   const scroll = document.querySelector(".pane, .first")?.scrollTop;
   // 왼쪽 메뉴는 다시 만들지 않는다. 화면 읽기와 자동화 도구가 붙잡은 단추가 사라지면 다음 누름이 듣지 않는다.
   if (views.needsSetup(s) || !$("pane")) draw($("root"), views.root(s));
@@ -77,10 +90,7 @@ function renderDialog() {
     element.innerHTML = "";
     return;
   }
-  if (composing) {
-    delayed = true;
-    return;
-  }
+  if (hold()) return;
   draw(element, views.dialog(dialog, s));
   if (!element.open) element.showModal();
 }
@@ -88,8 +98,7 @@ function renderDialog() {
 /** 입력 칸은 그대로 두고 바뀔 내용만 다시 그린다. */
 function renderPreview() {
   const element = $("preview");
-  if (composing) delayed = true;
-  else if (element) draw(element, views.preview(dialog, s));
+  if (element && !hold()) draw(element, views.preview(dialog, s));
 }
 
 let toastTimer;
@@ -216,7 +225,7 @@ function syncPort() {
 async function refreshPreview() {
   const target = dialog;
   const number = (target.number = (target.number ?? 0) + 1);
-  const current = () => dialog === target && target.number === number && target.stage === "confirm";
+  const current = () => dialog === target && target.number === number && ["confirm", "checking"].includes(target.stage);
   const { change, keep } = target;
   Object.assign(target, { error: null, problem: null });
   if (change.target.port === 0) {
@@ -252,10 +261,20 @@ const question = ({ change, keep }) => JSON.stringify([change, keep]);
 
 async function submit() {
   const target = dialog;
+  // 누르는 동안 값이 바뀌었으면 아직 보이지 않은 내용이므로 먼저 보인다.
+  if (delayed && target.moved) return resume();
   if (!views.canSubmit(target)) return;
-  $("do-submit-").disabled = true;
-  // 확인하는 사이 값이 바뀌었으면 새 내용을 보이고 다시 확인받는다.
-  if (!(await refreshPreview()) || dialog !== target) return;
+  // 이 단계에서는 창으로 돌아온 때의 다시 계산이 끼어들지 않는다.
+  target.stage = "checking";
+  renderDialog();
+  const same = await refreshPreview();
+  if (dialog !== target) return;
+  if (!same) {
+    // 확인하는 사이 값이 바뀌었으면 새 내용을 보이고 다시 확인받는다.
+    if (target.stage === "checking") target.stage = "confirm";
+    renderDialog();
+    return;
+  }
   const { change, keep, typed } = target;
   target.stage = "waiting";
   renderDialog();
@@ -546,11 +565,24 @@ document.addEventListener("compositionstart", () => (composing = true));
 document.addEventListener("compositionend", ({ target }) => {
   composing = false;
   inputs[target.id]?.(target.value);
-  if (!delayed) return;
-  delayed = false;
-  render();
-  renderDialog();
+  resume();
 });
+
+const release = () => {
+  pressed = false;
+  resume();
+};
+document.addEventListener(
+  "pointerdown",
+  ({ button, target }) => (pressed = button === 0 && target.closest("button, label") !== null),
+  true,
+);
+// 클릭은 손을 뗀 바로 뒤에 오므로 그다음에 그린다.
+document.addEventListener("pointerup", () => setTimeout(release), true);
+document.addEventListener("click", () => (pressed = false), true);
+document.addEventListener("pointercancel", release);
+document.addEventListener("contextmenu", release);
+window.addEventListener("blur", release);
 
 document.addEventListener("change", ({ target }) => {
   if (target.dataset.pick !== undefined) {

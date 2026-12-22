@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as views from "../ui/views.js";
-import { address, conclusion, differences, josa, portText, recordState } from "../ui/words.js";
+import { address, conclusion, differences, josa, portText } from "../ui/words.js";
 
 const PAGES = ["status", "find", "ports", "apps", "firewall", "history", "protect"];
 const SERVER = { macos: "/Applications/예시서버.app", windows: "C:\\예시\\예시서버.exe" };
@@ -144,7 +144,7 @@ for (const platform of ["macos", "windows"]) {
     ];
     for (const change of changes) {
       clean(views.dialog(dialog(change), s));
-      for (const stage of ["waiting", "applying"]) clean(views.dialog(dialog(change, { stage }), s));
+      for (const stage of ["checking", "waiting", "applying"]) clean(views.dialog(dialog(change, { stage }), s));
       for (const code of ["auth_failed", "verify_failed", "io_error"])
         clean(views.dialog(dialog(change, { stage: "failed", error: { code, message: "예시" } }), s));
     }
@@ -229,7 +229,6 @@ test("인증 취소는 실패로 보이지 않는다", () => {
   assert.match(show({ kind: "save" }), /보호 목록은 바뀌지 않았습니다/);
   assert.doesNotMatch(show({}), /관리자인지|못했습니다|class="notice/);
   assert.match(show({ error: { code: "auth_failed", message: "예시" } }), /관리자 인증을 받지 못했습니다/);
-  assert.deepEqual(recordState({ status: "failed", error: "auth_canceled" }), ["sub", "인증을 취소함"]);
 });
 
 test("왼쪽 메뉴는 단추다", () => {

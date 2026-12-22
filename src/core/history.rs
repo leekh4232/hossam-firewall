@@ -106,7 +106,7 @@ impl History {
         self.write(&records)
     }
 
-    /// 바꿀 것이 없던 변경은 기록으로 남기지 않는다.
+    /// 바꿀 것이 없던 변경과 인증 창에서 취소한 변경은 기록으로 남기지 않는다.
     pub fn discard(&self, id: u64) -> Result<()> {
         let mut records = read(&self.path())?;
         records.retain(|r| r.id != id);

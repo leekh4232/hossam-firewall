@@ -572,10 +572,14 @@ const choice = (name, label, options, value) =>
   )}</div></div>`;
 
 export function dialog(d, s) {
-  const views = { waiting, applying, failed, unread: unreadList, changed: changedElsewhere };
+  const views = { checking, waiting, applying, failed, unread: unreadList, changed: changedElsewhere };
   const view = views[d.stage] ?? { change: confirm, protect: protectForm }[d.kind];
   return view(d, s);
 }
+
+/** 바꾸기 직전에 값을 다시 견주는 동안. 아직 인증 전이라 그만둘 수 있다. */
+const checking = (d) => html`${title(d.title)}
+<p><span class="now">확인하는 중</span> 지금 값이 그대로인지 다시 읽고 있습니다.</p>${actions(close())}`;
 
 // G31, G32
 function waiting(d, s) {
