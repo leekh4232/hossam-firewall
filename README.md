@@ -111,6 +111,10 @@ GitHub Actions의 Build 실행마다 맥 Apple Silicon, 맥 Intel, 윈도우용 
 - 맥에서 `--with-pf` 없이 본 결과에는 포트 규칙과 다른 사용자의 프로그램이 빠짐
 - 공유기의 포트 전달과 통신사 차단은 확인하지 못함
 
+## 라이선스
+
+누구나 무료로 쓸 수 있고, GNU Affero General Public License 3.0 이상(`AGPL-3.0-or-later`)으로 배포함. 전문은 [`LICENSE`](LICENSE)에 있음. 고친 판을 배포하거나 네트워크 서비스로 제공하면 그 소스 코드도 같은 라이선스로 공개해야 함
+
 ## 문서
 
 - [설계](docs/DESIGN.md)

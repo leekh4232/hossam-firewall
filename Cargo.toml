@@ -8,6 +8,7 @@ edition = "2024"
 rust-version = "1.100"
 description = "macOS·Windows 방화벽 상태를 보고 관리하는 앱"
 repository = "https://github.com/leekh4232/hossam-firewall"
+license = "AGPL-3.0-or-later"
 publish = false
 
 [dependencies]
