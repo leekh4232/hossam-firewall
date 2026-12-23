@@ -90,7 +90,7 @@ const side = (s) => html`<nav class="side" aria-label="기능">${Object.entries(
     html`<button type="button" id="side-${page}" data-do="go" data-page="${page}"${s.page === page && html` aria-current="page"`}>${name}${
       page === "protect" && html` <small id="side-pending"${!pending(s) && html` hidden`}>등록 안 함</small>`
     }</button>`,
-)}</nav>`;
+)}<button type="button" id="side-feedback" data-do="feedback">불편한 점 보내기</button></nav>`;
 
 function head(s, text, actions) {
   const reading = s.reading?.slow;
@@ -573,7 +573,7 @@ const choice = (name, label, options, value) =>
 
 export function dialog(d, s) {
   const views = { checking, waiting, applying, failed, unread: unreadList, changed: changedElsewhere };
-  const view = views[d.stage] ?? { change: confirm, protect: protectForm }[d.kind];
+  const view = views[d.stage] ?? { change: confirm, protect: protectForm, feedback }[d.kind];
   return view(d, s);
 }
 
@@ -805,3 +805,49 @@ ${d.problem && html`<p class="bad" role="alert">${d.problem}</p>`}${protectActio
 const protectActions = (d, text) => html`${
   !d.setup && html`<p class="sub">보호 목록은 관리자만 바꿀 수 있어 매번 인증을 받습니다.</p>`
 }${actions(close(), button(text, "protect-save", { look: "main" }))}`;
+
+// 불편한 점 보내기. 시안에 없던 화면이고 문구는 Hossam 앱의 공통 규격을 따른다.
+
+const link = (text, page) => button(text, "feedback-page", { look: "link", page });
+const ACCOUNTS = {
+  yes: "GitHub 로그인됨",
+  no: "GitHub 로그인 안 됨 (전송할 때 로그인)",
+  until_exit: "GitHub 로그인됨 (앱을 끄면 로그아웃)",
+};
+
+export const canSend = (d) => d.step === "write" && d.title.trim() !== "";
+
+/** `step`은 write, checking, login, posting, again(결과를 모르는 글을 다시 보낼지 고르기) */
+function feedback(d) {
+  if (d.step === "again") return sendAgain;
+  const busy = d.step !== "write";
+  const locked = busy && html` readonly`;
+  return html`${title("불편한 점 보내기")}
+${notice("", "이 앱의 GitHub 저장소에 공개 이슈로 등록됩니다. 제목과 내용, 보낸 GitHub 계정은 누구나 볼 수 있으니 비밀번호나 개인 정보는 적지 마세요.")}
+<label class="stack">제목<input id="feedback-title" type="text" maxlength="256" autocomplete="off" placeholder="한 줄로 줄인 제목" value="${d.title}"${locked}></label>
+<label class="stack">내용<textarea id="feedback-body" rows="7" placeholder="무엇을 하다가 어떤 점이 불편했는지 적어 주세요."${locked}>
+${d.body}</textarea></label>
+<p class="sub">함께 보내는 정보(이것뿐입니다): ${d.about}</p>
+${d.step === "login" && loginCode(d)}
+<p class="lines" id="feedback-status" role="status">${feedbackStatus(d.status)}</p>
+<p class="sub">${ACCOUNTS[d.account]}${["yes", "until_exit"].includes(d.account) && html` ${button("로그아웃", "feedback-sign-out", { disabled: busy })}`}</p>
+${actions(
+  button(busy ? "취소" : "닫기", busy ? "feedback-cancel" : "close", { id: "feedback-close", disabled: d.step === "posting" }),
+  button("전송", "feedback-send", { look: "main", id: "feedback-send", disabled: !canSend(d) }),
+)}`;
+}
+
+const loginCode = (d) => html`<div class="notice"><p>GitHub 로그인이 필요합니다. 브라우저에서 열린 페이지에 이 코드를 입력하고 허용하면 이어서 보냅니다.</p>
+<div class="code"><strong id="feedback-code">${d.code}</strong>${button("코드 복사", "feedback-copy")}${button("브라우저 다시 열기", "feedback-page", { page: "login" })}</div></div>`;
+
+function feedbackStatus({ text, number, maybe, revoke } = {}) {
+  if (number) return html`보냈습니다. ${link(`이슈 #${number} 보기`, "issue")}`;
+  if (maybe)
+    return html`${text} 이미 등록됐을 수 있습니다. 다시 보내면 같은 이슈가 두 개 생길 수 있으니 먼저 ${link("이슈 목록", "issues")}을 확인하세요.`;
+  if (revoke) return html`${text} 앱에 준 허용까지 거두려면 ${link("GitHub 설정", "revoke")}에서 해제하세요.`;
+  return text;
+}
+
+const sendAgain = html`${title("앞서 보낸 글이 이미 등록됐을 수 있습니다")}
+<p>다시 보내면 같은 이슈가 두 개 생길 수 있습니다. 이슈 목록에서 먼저 확인하세요.</p>
+<div class="actions wrap">${button("취소", "feedback-back")}${button("등록됐으니 글 지우기", "feedback-clear")}${button("다시 보내기", "feedback-again")}${button("이슈 목록 보기", "feedback-page", { look: "main", page: "issues" })}</div>`;

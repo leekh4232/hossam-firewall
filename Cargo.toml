@@ -1,5 +1,5 @@
 [workspace]
-members = ["gui"]
+members = ["feedback", "gui"]
 
 [package]
 name = "hossam-firewall"

@@ -1,4 +1,4 @@
-# 형식 검사, 정적 검사, 자동 시험, 빌드. 자동 시험은 예시 출력과 가짜 도구만 쓰고 러너의 방화벽을 읽거나 바꾸지 않음
+# 형식 검사, 정적 검사, 자동 시험, 빌드. 자동 시험은 예시 출력, 가짜 도구, 러너 안의 가짜 서버만 쓰고 러너의 방화벽을 읽거나 바꾸지 않음
 # 릴리스는 만들지 않고 실행 파일을 실행 결과에만 올림
 name: Build
 
@@ -39,7 +39,7 @@ jobs:
 
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      - run: cargo test --locked -p hossam-firewall -p hossam-firewall-feedback
 
       - name: 화면 글 시험
         shell: bash

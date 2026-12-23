@@ -107,6 +107,7 @@
 | 방화벽 | 맥은 앱 방화벽·모두 차단·은신 모드, 윈도우는 프로필 3개 | 켜기·끄기 확인 | G19~G23 |
 | 변경 기록 | 이 앱이 바꾼 기록 | 되돌리기 | G24~G27 |
 | 보호 목록 | 보호하는 포트와 앱 | 추가·고치기·빼기 | G28~G29 |
+| 불편한 점 보내기 | 화면은 바뀌지 않음 | 제목과 내용, GitHub 로그인, 전송 결과 | 없음 |
 
 - 맥과 윈도우의 내용 모양은 같음. 창 제목 줄만 운영체제 것을 씀
 - 밝기는 시스템 설정을 따름(`prefers-color-scheme`). 앱 안에 고르는 칸을 두지 않음. 시안 위쪽의 밝기 고르기는 확인용임
@@ -197,6 +198,8 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 | 화면 | Tauri(HTML·CSS) | 2.13.1 |
 | 명령 인자 | clap | 4.6.10 |
 | 윈도우 API | windows(Microsoft) | 0.101.0 |
+| GitHub 연결(불편한 점 보내기) | reqwest, TLS는 운영체제 것 | 0.13.5 |
+| 맥 키체인(불편한 점 보내기) | security-framework | 3.7.0 |
 
 ### 이유
 
@@ -221,7 +224,7 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 
 - GitHub Actions에서 맥 Apple Silicon, 맥 Intel, 윈도우를 각각 빌드함. 공개 저장소라 승인 없이 돌림
 - push와 Pull Request에서 형식 검사, 정적 검사, 자동 시험, 빌드를 함. 릴리스는 버전 태그를 올릴 때만 만듦
-- 자동 시험은 고정된 예시 출력만 읽음. 러너의 방화벽을 바꾸지 않음
+- 자동 시험은 고정된 예시 출력과 러너 안의 가짜 서버만 씀. 러너의 방화벽을 바꾸지 않음
 
 ## 데이터 형식
 
@@ -231,6 +234,8 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 |:--|:--|:--|
 | 보호 목록 `protected.json` | `/Library/Application Support/hossam-firewall/` (root만 쓰기) | `%ProgramData%\hossam-firewall\` (관리자만 쓰기) |
 | 변경 기록 `history.jsonl` | `~/Library/Application Support/hossam-firewall/` | `%LOCALAPPDATA%\hossam-firewall\` |
+| 불편한 점 보내기의 쓰던 글 `feedback-draft.json`, 창 하나만 쓰게 하는 `feedback.lock` | `~/Library/Application Support/hossam-firewall/` | `%LOCALAPPDATA%\hossam-firewall\` |
+| GitHub 로그인 토큰 | 키체인 | 자격 증명 관리자 |
 | 계속 유지할 pf 규칙 | `/Library/Application Support/hossam-firewall/keep.conf` (root 소유) | 방화벽 규칙에 저장됨 |
 
 - pf 앵커: `com.apple/hossam-firewall-temp`(재부팅까지), `com.apple/hossam-firewall-keep`(계속). 바꿀 때마다 앵커 하나의 규칙 전체를 다시 넣음
@@ -319,6 +324,15 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 - 윈도우는 같은 실행 파일을 UAC로 다시 띄워 정해진 변경 하나만 하고 끝냄. 관리자 쪽에서도 값과 보호 목록을 다시 검사함
 - 맥 부팅 작업은 root 소유 파일만 읽고 `/sbin/pfctl`을 직접 부름. 사용자가 고칠 수 있는 실행 파일을 root로 돌리지 않음
 
+### 네트워크와 로그인 정보
+
+- 인터넷에는 「불편한 점 보내기」를 쓸 때만 연결함. 연결하는 곳은 `github.com`과 `api.github.com`이며 등록할 저장소는 코드에 고정함
+- 동작과 문구는 Hossam 앱의 [공통 규격](https://github.com/leekh4232/hossam-repo-sync/blob/main/docs/feedback-spec.md)을 따름
+- 코드는 `feedback/`에 따로 두고 화면만 부름. 방화벽을 다루는 핵심 기능과 명령에는 들어가지 않음
+- 윈도우에서 관리자로 다시 뜬 프로세스는 정해진 변경만 하고 끝나므로 이 기능에 닿지 않음. 맥의 관리자 스크립트도 네트워크를 쓰지 않음
+- 토큰은 Rust 쪽에만 있고 화면(JavaScript)에는 로그인 코드, 로그인 여부, 결과만 넘김. 브라우저로 열 주소도 화면에서 받지 않음
+- 앱을 여러 개 띄워도 보내기 창은 한 곳에서만 열림. 토큰 갱신과 쓰던 글이 겹치지 않게 함
+
 ### 막지 못하는 것
 
 - SSH로만 접속한 맥에서는 이 앱으로 방화벽을 바꿀 수 없음. 인증 창이 그 맥의 화면에 떠 화면 앞에서 승인해야 함. 권한이 필요 없는 보기 명령은 SSH에서도 됨. 원격으로 접속 길을 막았을 때 SSH에서 이 앱으로 되돌릴 수도 없음
@@ -380,7 +394,7 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 | 실행 파일 | 쓰임 | 소스 |
 |:--|:--|:--|
 | `hossam-firewall` | 명령 13개, JSON 결과 | `src/main.rs`, `src/cli.rs` |
-| `hossam-firewall-gui` | 화면. 맥에서는 `Hossam Firewall.app`에 들어감 | `gui/` |
+| `hossam-firewall-gui` | 화면. 맥에서는 `Hossam Firewall.app`에 들어감 | `gui/`, `feedback/` |
 
 - 둘로 나눈 까닭: 윈도우에서 창 앱으로 빌드하면 터미널에 JSON이 나오지 않을 수 있음
 - 둘 다 `src/lib.rs`의 핵심 기능을 부름
@@ -400,6 +414,7 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 | 표에서 두 줄로 나오는 칸 | 모든 칸이 한 줄. 200px를 넘으면 말줄임과 title, 주소 여러 개는 「첫 주소 외 n개」, 창보다 넓은 표는 가로 스크롤 | 2026-12-22 주인 의견 |
 | G35가 취소도 함께 다룸 | 취소는 오류가 아닌 「취소했습니다」 창으로 나눔 | 맥북 시험에서 취소가 인증 실패로 보임 |
 | 왼쪽 메뉴의 링크 | 단추. 화면이 바뀌어도 같은 단추를 그대로 둠 | 자동화 도구와 화면 읽기에서 두 번째 누름부터 듣지 않음 |
+| 왼쪽 메뉴 7개 | 맨 아래에 「불편한 점 보내기」 단추를 더함 | 2026-12-23 주인 지시 |
 | 다른 도구가 닫은 포트의 유지 | 「알 수 없음」 | pf 규칙에 유지 기간이 없음 |
 
 ### 최소 요구

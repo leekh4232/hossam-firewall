@@ -59,7 +59,7 @@ function draw(element, content) {
   const same = id && $(id);
   if (!same) return;
   same.focus();
-  if (same.type === "text" || same.type === "search") same.setSelectionRange(selectionStart, selectionEnd);
+  if (["text", "search", "textarea"].includes(same.type)) same.setSelectionRange(selectionStart, selectionEnd);
 }
 
 function render() {
@@ -409,6 +409,107 @@ async function pickApp() {
   }
 }
 
+// 불편한 점 보내기. 로그인과 전송은 Rust 쪽에서 하고 여기에는 로그인 코드와 결과만 온다.
+
+const feedback = (command, values) => invoke(`feedback_${command}`, values);
+
+/** `target`이 아직 열려 있으면 값을 바꾸고 다시 그린다. */
+function updateFeedback(target, values) {
+  Object.assign(target, values);
+  if (dialog === target) renderDialog();
+}
+
+async function openFeedback() {
+  const opened = await feedback("open");
+  if (dialog) return;
+  if (!opened) {
+    toast({ look: "warn", word: "주의", text: "다른 Hossam Firewall 창에서 보내기 창이 열려 있습니다." });
+    return;
+  }
+  const { draft, about } = opened;
+  const status = draft.uncertain ? { text: "지난번에 보낸 글의 결과를 받지 못했습니다.", maybe: true } : undefined;
+  dialog = { kind: "feedback", step: "write", ...draft, about, status };
+  hideToast();
+  renderDialog();
+  showAccount(dialog);
+}
+
+const showAccount = async (target) => updateFeedback(target, { account: await feedback("account") });
+
+function writeFeedback(values) {
+  Object.assign(dialog, values);
+  const { title, body } = dialog;
+  feedback("write", { title, body });
+  $("feedback-send").disabled = !views.canSend(dialog);
+}
+
+/** 두 번 눌러도 한 번만 보낸다. */
+function askSend() {
+  if (dialog.step !== "write") return;
+  if (dialog.uncertain) updateFeedback(dialog, { step: "again" });
+  else sendFeedback();
+}
+
+async function sendFeedback() {
+  const target = dialog;
+  if (target.step === "checking") return;
+  target.step = "checking";
+  // 취소한 뒤에 늦게 온 알림은 버린다.
+  const attempt = (target.attempt = {});
+  const current = () => target.attempt === attempt;
+  const { title, body } = target;
+  // 취소가 듣도록 준비를 마친 뒤에 취소 단추를 보인다.
+  await feedback("start", { title, body });
+  updateFeedback(target, { status: { text: "GitHub 로그인을 확인하는 중…" } });
+  const progress = new Channel();
+  progress.onmessage = (code) => {
+    if (!current()) return;
+    if (code) updateFeedback(target, { step: "login", code, status: { text: "브라우저에서 로그인을 마치기를 기다리는 중…" } });
+    else updateFeedback(target, { step: "posting", status: { text: "GitHub에 보내는 중…" } });
+  };
+  let result;
+  try {
+    const number = await feedback("send", { progress });
+    result = { title: "", body: "", uncertain: false, status: { number } };
+  } catch ({ unknown, message }) {
+    result = unknown
+      ? { uncertain: true, status: { text: message, maybe: true } }
+      : { status: { text: `${message}\n쓴 글은 그대로 있습니다.` } };
+  }
+  if (!current()) return;
+  updateFeedback(target, { step: "write", ...result });
+  showAccount(target);
+}
+
+async function cancelFeedback() {
+  const target = dialog;
+  if (!(await feedback("cancel"))) return;
+  target.attempt = null;
+  updateFeedback(target, { step: "write", status: { text: "취소했습니다. 쓴 글은 그대로 있습니다." } });
+  showAccount(target);
+}
+
+async function closeFeedback() {
+  const target = dialog;
+  if (!(await feedback("close"))) {
+    updateFeedback(target, { status: { text: "이미 GitHub에 보내는 중입니다. 결과를 받은 뒤에 닫을 수 있습니다." } });
+    return;
+  }
+  target.attempt = null;
+  if (dialog !== target) return;
+  dialog = null;
+  renderDialog();
+}
+
+async function signOutFeedback() {
+  const target = dialog;
+  const text = (await feedback("sign_out"))
+    ? "이 컴퓨터의 로그인 정보를 지웠습니다."
+    : "이 컴퓨터의 자격 증명 저장소에서 로그인 정보를 지우지 못했습니다.";
+  updateFeedback(target, { status: { text, revoke: true } });
+  showAccount(target);
+}
+
 // 단추
 
 function go(page) {
@@ -500,8 +601,25 @@ const handlers = {
     Object.assign(s, { skipped: true, setup: { open: false, chosen: [], extra: [] } });
     render();
   },
+  feedback: openFeedback,
+  "feedback-send": askSend,
+  "feedback-again": sendFeedback,
+  "feedback-back": () => updateFeedback(dialog, { step: "write" }),
+  "feedback-clear": () => {
+    feedback("clear");
+    updateFeedback(dialog, { step: "write", title: "", body: "", uncertain: false, status: undefined });
+  },
+  "feedback-cancel": cancelFeedback,
+  "feedback-sign-out": signOutFeedback,
+  "feedback-page": ({ page }) => feedback("page", { page }),
+  "feedback-copy": () => {
+    getSelection().selectAllChildren($("feedback-code"));
+    if (document.execCommand("copy"))
+      updateFeedback(dialog, { status: { text: "코드를 복사했습니다. 브라우저에서 로그인을 마치기를 기다리는 중…" } });
+  },
   submit,
   close: () => {
+    if (dialog?.kind === "feedback") return closeFeedback();
     dialog = null;
     renderDialog();
   },
@@ -558,6 +676,8 @@ const inputs = {
   },
   "protect-port": (value) => (dialog.item.port = value),
   "protect-note": (value) => (dialog.item.note = value),
+  "feedback-title": (title) => writeFeedback({ title }),
+  "feedback-body": (body) => writeFeedback({ body }),
 };
 
 document.addEventListener("input", ({ target }) => inputs[target.id]?.(target.value));

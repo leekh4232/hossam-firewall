@@ -231,6 +231,35 @@ test("인증 취소는 실패로 보이지 않는다", () => {
   assert.match(show({ error: { code: "auth_failed", message: "예시" } }), /관리자 인증을 받지 못했습니다/);
 });
 
+test("불편한 점 보내기는 단계마다 할 수 있는 것만 보인다", () => {
+  const s = example("macos");
+  const d = { kind: "feedback", step: "write", title: "제목", body: "<b>내용", about: "앱 1.0 · OS 1", account: "no" };
+  const show = (more) => clean(views.dialog({ ...d, ...more }, s));
+  const enabled = (text, act) => new RegExp(`data-do="${act}"(?![^>]*disabled)`).test(text);
+
+  const write = show({});
+  assert.match(write, /공개 이슈로 등록됩니다/);
+  assert.match(write, /이것뿐입니다\): 앱 1\.0 · OS 1/);
+  assert.match(write, /&lt;b&gt;내용/);
+  assert.match(write, /전송할 때 로그인/);
+  assert.ok(enabled(write, "feedback-send") && enabled(write, "close"));
+  assert.doesNotMatch(write, /로그아웃/);
+  assert.ok(!enabled(show({ title: " " }), "feedback-send"));
+  assert.ok(enabled(show({ account: "yes" }), "feedback-sign-out"));
+  assert.match(show({ account: "until_exit" }), /앱을 끄면 로그아웃/);
+
+  const login = show({ step: "login", code: "ABCD-1234" });
+  assert.match(login, /ABCD-1234/);
+  assert.match(login, /id="feedback-title"[^>]* readonly/);
+  assert.ok(enabled(login, "feedback-cancel") && !enabled(login, "feedback-send"));
+  assert.ok(!enabled(show({ step: "posting" }), "feedback-cancel"));
+
+  assert.match(show({ status: { number: 12 } }), /보냈습니다.*data-page="issue"[^>]*>이슈 #12 보기/);
+  assert.match(show({ status: { text: "예시", maybe: true } }), /이미 등록됐을 수 있습니다.*data-page="issues"/);
+  const again = show({ step: "again" });
+  for (const act of ["feedback-page", "feedback-again", "feedback-clear", "feedback-back"]) assert.ok(enabled(again, act), act);
+});
+
 test("왼쪽 메뉴는 단추다", () => {
   const text = clean(views.root(example("windows", { page: "ports" })));
   for (const page of PAGES) assert.match(text, new RegExp(`<button type="button" id="side-${page}" data-do="go" data-page="${page}"`));

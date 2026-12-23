@@ -10,14 +10,18 @@ use hossam_firewall::core::history::Record;
 use hossam_firewall::core::model::{Change, Diagnosis, Overview, Via};
 use hossam_firewall::core::protect::{self, Item, List};
 use hossam_firewall::core::{self, Preview, Request, platform};
+use hossam_firewall_feedback::{Draft, Failure, Feedback, Page, SignedIn};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, WindowEvent};
+use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 /// 바꾸는 중. 도중에 창을 닫으면 결과를 확인하고 기록할 수 없어 닫기를 막는다.
 static CHANGING: AtomicBool = AtomicBool::new(false);
+
+/// 불편한 점 보내기에 함께 보내는 앱의 이름과 버전
+const APP: &str = concat!("Hossam Firewall ", env!("CARGO_PKG_VERSION"));
 
 struct Changing;
 
@@ -133,6 +137,101 @@ fn pick_app(app: AppHandle) -> Result<Option<String>> {
         .ok_or_else(|| Error::usage("앱 경로에 쓸 수 없는 글자가 있습니다."))
 }
 
+// 불편한 점 보내기. 토큰은 화면으로 넘기지 않고, 주소도 화면에서 받지 않는다.
+
+/// 창을 열 때 쓰는 값
+#[derive(Serialize)]
+struct Opened {
+    draft: Draft,
+    about: String,
+}
+
+/// 다른 프로세스에서 열려 있으면 없음
+#[tauri::command(async)]
+fn feedback_open(feedback: State<Feedback>) -> Option<Opened> {
+    let draft = feedback.open()?;
+    let about = feedback.about().into();
+    Some(Opened { draft, about })
+}
+
+#[tauri::command(async)]
+fn feedback_account(feedback: State<Feedback>) -> SignedIn {
+    feedback.signed_in()
+}
+
+#[tauri::command(async)]
+fn feedback_sign_out(feedback: State<Feedback>) -> bool {
+    feedback.sign_out()
+}
+
+/// 누른 차례대로 저장되도록 다른 스레드로 넘기지 않는다.
+#[tauri::command]
+fn feedback_write(feedback: State<Feedback>, title: String, body: String) {
+    feedback.write(title, body);
+}
+
+#[tauri::command]
+fn feedback_clear(feedback: State<Feedback>) {
+    feedback.clear();
+}
+
+#[tauri::command]
+fn feedback_start(feedback: State<Feedback>, title: String, body: String) {
+    feedback.start(title, body);
+}
+
+#[tauri::command]
+fn feedback_cancel(feedback: State<Feedback>) -> bool {
+    feedback.cancel()
+}
+
+#[tauri::command]
+fn feedback_close(feedback: State<Feedback>) -> bool {
+    feedback.close()
+}
+
+#[derive(Serialize)]
+struct NotSent {
+    unknown: bool,
+    message: String,
+}
+
+impl From<Failure> for NotSent {
+    fn from(failure: Failure) -> Self {
+        Self {
+            unknown: failure == Failure::Unknown,
+            message: failure.message().into(),
+        }
+    }
+}
+
+/// 이슈 번호를 낸다. `progress`는 로그인 코드를, 보내기 시작하면 없음을 받는다.
+#[tauri::command]
+async fn feedback_send(
+    app: AppHandle,
+    progress: Channel<Option<String>>,
+) -> std::result::Result<u64, NotSent> {
+    let worker = app.clone();
+    let sent = tauri::async_runtime::spawn_blocking(move || {
+        let feedback = worker.state::<Feedback>();
+        let issue = feedback.send(&|code| {
+            let _ = progress.send(code.map(String::from));
+            if code.is_some() {
+                feedback.open_page(Page::Login);
+            }
+        })?;
+        Ok(issue.number)
+    });
+    sent.await
+        .unwrap_or_else(|_| Err(app.state::<Feedback>().crashed()))
+        .map_err(NotSent::from)
+}
+
+#[tauri::command(async)]
+fn feedback_page(feedback: State<Feedback>, page: Page) {
+    feedback.open_page(page);
+}
+
 fn main() -> ExitCode {
     #[cfg(windows)]
     if let Some(done) = platform::run_hidden() {
@@ -140,6 +239,7 @@ fn main() -> ExitCode {
     }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(Feedback::new(platform::user_dir().ok(), APP))
         .invoke_handler(tauri::generate_handler![
             read,
             read_pf,
@@ -147,18 +247,27 @@ fn main() -> ExitCode {
             preview,
             apply,
             save_protected,
-            pick_app
+            pick_app,
+            feedback_open,
+            feedback_account,
+            feedback_sign_out,
+            feedback_write,
+            feedback_clear,
+            feedback_start,
+            feedback_cancel,
+            feedback_close,
+            feedback_send,
+            feedback_page
         ])
-        .on_window_event(|_, event| {
+        .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event
-                && CHANGING.load(Ordering::Relaxed)
+                && (CHANGING.load(Ordering::Relaxed) || !window.state::<Feedback>().cancel())
             {
                 api.prevent_close();
             }
         });
     #[cfg(target_os = "macos")]
     let app = app.menu(menu).on_menu_event(|app, event| {
-        use tauri::Manager;
         if event.id() == QUIT
             && let Some(window) = app.get_webview_window("main")
         {
