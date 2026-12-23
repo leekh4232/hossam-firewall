@@ -75,7 +75,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist/app
-          cp LICENSE THIRD_PARTY_NOTICES.md dist/app
+          cp LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt dist/app
           cp -R dist/app dist/cli
 
       # 산출물 올리기는 실행 권한을 지우므로 먼저 압축함

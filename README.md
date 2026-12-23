@@ -185,7 +185,7 @@ GitHub Actions의 Build 실행마다 맥 Apple Silicon, 맥 Intel, 윈도우용 
 
 누구나 무료로 쓸 수 있고, GNU Affero General Public License 3.0 이상(`AGPL-3.0-or-later`)으로 배포함. 전문은 [`LICENSE`](LICENSE)에 있음. 고친 판을 배포하거나 네트워크 서비스로 제공하면 그 소스 코드도 같은 라이선스로 공개해야 함
 
-외부 라이브러리의 라이선스는 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)에 있음
+직접 쓰는 외부 라이브러리는 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)에, 실행 파일에 들어가는 라이브러리 전체의 저작권 표시와 라이선스 원문은 [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt)에 있음. `Cargo.lock`이 바뀌면 `node scripts/licenses.mjs`로 다시 만듦
 
 ## 문서
 
