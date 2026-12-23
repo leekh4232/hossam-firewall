@@ -1,6 +1,6 @@
 # 외부 라이브러리 고지
 
-Hossam Firewall이 직접 쓰는 외부 라이브러리와 라이선스 목록임. 이 라이브러리들이 다시 쓰는 라이브러리는 `Cargo.lock`에 있고 `cargo tree --format "{p} {l}"`로 라이선스를 볼 수 있음
+Hossam Firewall이 직접 쓰는 외부 라이브러리와 라이선스 목록임. 실행 파일에 들어가는 라이브러리 전체의 목록, 저작권 표시, 라이선스 원문은 [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt)에 있음
 
 | 라이브러리 | 버전 | 라이선스 |
 |:--|:--|:--|

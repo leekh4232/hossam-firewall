@@ -1,10 +1,11 @@
 # 형식 검사, 정적 검사, 자동 시험, 빌드. 자동 시험은 예시 출력, 가짜 도구, 러너 안의 가짜 서버만 쓰고 러너의 방화벽을 읽거나 바꾸지 않음
-# 릴리스는 만들지 않고 실행 파일을 실행 결과에만 올림
+# 실행 파일은 실행 결과에 올리고, v* 태그를 push한 때만 릴리스를 만들어 함께 올림
 name: Build
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -12,7 +13,7 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   build:
@@ -30,6 +31,24 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v7
+
+      # gui/tauri.conf.json에 버전이 없으면 앱은 gui/Cargo.toml의 버전을 씀
+      - name: 릴리스 준비 확인
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          cargo_version() { sed -n 's/^version = "\([^"]*\)".*/\1/p' "$1"; }
+          command=$(cargo_version Cargo.toml)
+          app=$(node -p 'require("./gui/tauri.conf.json").version ?? ""')
+          app=${app:-$(cargo_version gui/Cargo.toml)}
+          if [[ "v$command" != "$GITHUB_REF_NAME" || "v$app" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::태그 $GITHUB_REF_NAME, 명령 $command, 앱 $app 버전이 다름"
+            exit 1
+          fi
+          if [[ ! -f ".github/release-notes/$GITHUB_REF_NAME.md" ]]; then
+            echo "::error::릴리스 설명 .github/release-notes/$GITHUB_REF_NAME.md 파일이 없음"
+            exit 1
+          fi
 
       - name: Rust
         shell: bash
@@ -52,23 +71,57 @@ jobs:
         working-directory: gui
         run: npx --yes @tauri-apps/cli@2.13.1 build ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }} -- --locked
 
-      # 산출물 올리기는 실행 권한을 지우므로 맥 앱은 먼저 압축함
-      - name: 맥 앱 압축
+      - name: 배포 파일 모으기
+        shell: bash
+        run: |
+          mkdir -p dist/app
+          cp LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt dist/app
+          cp -R dist/app dist/cli
+
+      # 산출물 올리기는 실행 권한을 지우므로 먼저 압축함
+      - name: 맥 압축
         if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent "target/release/bundle/macos/Hossam Firewall.app" "target/release/Hossam Firewall.zip"
+        run: |
+          ditto "target/release/bundle/macos/Hossam Firewall.app" "dist/app/Hossam Firewall.app"
+          cp target/release/hossam-firewall dist/cli
+          ditto -c -k --norsrc dist/app hossam-firewall-${{ matrix.name }}.zip
+          ditto -c -k --norsrc dist/cli hossam-firewall-cli-${{ matrix.name }}.zip
+          for file in *.zip; do zipinfo "$file"; done
+
+      - name: 윈도우 압축
+        if: runner.os == 'Windows'
+        run: |
+          Copy-Item target/release/hossam-firewall-gui.exe dist/app
+          Copy-Item target/release/hossam-firewall.exe dist/cli
+          Compress-Archive dist/app/* hossam-firewall-${{ matrix.name }}.zip
+          Compress-Archive dist/cli/* hossam-firewall-cli-${{ matrix.name }}.zip
 
       - uses: actions/upload-artifact@v7
         with:
           name: hossam-firewall-${{ matrix.name }}
-          path: |
-            target/release/hossam-firewall
-            target/release/hossam-firewall.exe
+          path: hossam-firewall-*.zip
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v7
+  release:
+    name: 릴리스
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
         with:
-          name: hossam-firewall-gui-${{ matrix.name }}
-          path: |
-            target/release/Hossam Firewall.zip
-            target/release/hossam-firewall-gui.exe
-          if-no-files-found: error
+          path: dist
+          merge-multiple: true
+
+      - name: 릴리스 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum *.zip > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --title "Hossam Firewall $GITHUB_REF_NAME" \
+            --notes-file ".github/release-notes/$GITHUB_REF_NAME.md"
