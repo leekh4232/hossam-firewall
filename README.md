@@ -44,6 +44,15 @@
 
 받은 파일의 SHA-256 값은 [`SHA256SUMS.txt`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/SHA256SUMS.txt)와 견줄 수 있음. 맥은 `shasum -a 256 <파일>`, 윈도우 PowerShell은 `Get-FileHash <파일>`로 구함
 
+### Homebrew로 설치
+
+맥에서는 [Homebrew](https://brew.sh/)로도 설치할 수 있음. 서명이 없는 앱이라 처음 열기 전에 둘째 명령을 한 번 실행함. 이 명령은 macOS의 확인 절차를 건너뛰므로 믿을 수 있을 때만 씀
+
+```sh
+brew install --cask leekh4232/tap/hossam-firewall
+xattr -dr com.apple.quarantine "/Applications/Hossam Firewall.app"
+```
+
 ### 최소 요구
 
 - 맥: macOS 13 이상, Apple Silicon이나 Intel
