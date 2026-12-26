@@ -238,18 +238,33 @@ fn describe(rule: &INetFwRule) -> Rule {
         let local = text(&mut unread, "local_addresses", rule.LocalAddresses());
         let service = text(&mut unread, "service", rule.ServiceName());
         let types = text(&mut unread, "interface_types", rule.InterfaceTypes());
+        let who = rule.cast::<INetFwRule3>();
+        let mut who = |field, get: fn(&INetFwRule3) -> windows::core::Result<BSTR>| {
+            text(&mut unread, field, who.clone().and_then(|r| get(&r)))
+        };
+        let package = who("package", |r| r.LocalAppPackageId());
+        let owner = who("owner", |r| r.LocalUserOwner());
+        let users = [
+            who("local_users", |r| r.LocalUserAuthorizedList()),
+            who("remote_users", |r| r.RemoteUserAuthorizedList()),
+            who("remote_machines", |r| r.RemoteMachineAuthorizedList()),
+        ];
         let any = |value: &str| value.is_empty() || value == "*";
         let mut described = Rule {
             enabled: read(&mut unread, "enabled", rule.Enabled(), true.into()).into(),
             allow: read(&mut unread, "action", action, None),
             protocol,
             ports: local_ports,
+            // 윈도우 11이 스토어 앱에 넣는 규칙은 패키지를 알리지 않고 사용자만 알린다.
+            store: !package.is_empty() || (program.is_empty() && !owner.is_empty()),
             program: expand(&program),
             profiles: read(&mut unread, "profiles", rule.Profiles(), ALL_PROFILES),
             conditional: !any(&remote)
                 || !any(&local)
                 || !any(&remote_ports)
                 || !service.is_empty()
+                || !owner.is_empty()
+                || users.iter().any(|list| !list.is_empty())
                 || !(types.is_empty() || types.eq_ignore_ascii_case("all")),
             name,
             unread,
@@ -313,5 +328,20 @@ mod tests {
             assert_eq!(describe(&as_rule(&item).unwrap()).name, "예시 규칙");
         }
         assert!(as_rule(&VARIANT::from(1)).is_err());
+    }
+
+    #[test]
+    fn reads_whose_rule_it_is() {
+        let rule: INetFwRule3 = unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let rule: INetFwRule =
+                CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER).unwrap();
+            rule.cast().unwrap()
+        };
+        let plain = describe(&rule);
+        assert!(!plain.store && !plain.conditional && plain.unread.is_empty());
+        unsafe { rule.SetLocalUserOwner(&BSTR::from("S-1-5-18")) }.unwrap();
+        let owned = describe(&rule);
+        assert!(owned.store && owned.conditional);
     }
 }

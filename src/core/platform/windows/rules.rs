@@ -48,10 +48,12 @@ pub struct Rule {
     pub protocol: i32,
     /// 번호, 범위, `Teredo` 같은 이름을 쉼표로 이은 것. 비었거나 `*`면 모든 포트
     pub ports: String,
-    /// 비었으면 모든 프로그램
+    /// 비었으면 모든 프로그램. 다만 `store`면 어느 스토어 앱의 것인지 모름
     pub program: String,
+    /// 스토어 앱 하나의 규칙
+    pub store: bool,
     pub profiles: i32,
-    /// 원격 주소나 서비스처럼 이 앱이 견주지 않는 조건이 더 있음
+    /// 원격 주소, 서비스, 사용자처럼 이 앱이 견주지 않는 조건이 더 있음
     pub conditional: bool,
     /// 못 읽은 속성. 그 속성의 값은 가장 넓게 잡아 둔 것이다.
     pub unread: Vec<Unread>,
@@ -107,6 +109,10 @@ impl Rule {
         self.program.eq_ignore_ascii_case(program) || self.lacks(&["program"])
     }
 
+    pub fn any_program(&self) -> bool {
+        self.program.is_empty() && !self.store
+    }
+
     pub fn is_block_in(&self, ids: &[RuleId]) -> bool {
         self.allow == Some(false) && self.unread.is_empty() && ids.contains(&self.id())
     }
@@ -117,7 +123,7 @@ impl Rule {
         let open = match target {
             Target::Port(port) => self.matches(port, protocol, None, ALL_PROFILES) != Match::No,
             Target::Program(program) => {
-                self.may_be_for(program) || (self.program.is_empty() && self.proto().is_some())
+                self.may_be_for(program) || (self.any_program() && self.proto().is_some())
             }
         };
         self.enabled && !self.own() && self.may_be(true) && open
@@ -145,7 +151,9 @@ impl Rule {
         }
         let by_port = match_ports(&self.ports, port);
         let by_program = match program {
-            _ if self.program.is_empty() => Match::Yes,
+            _ if self.any_program() => Match::Yes,
+            Some(p) if self.store && !is_store_app(p) => Match::No,
+            _ if self.store => Match::Maybe,
             Some(p) if p.eq_ignore_ascii_case(&self.program) => Match::Yes,
             Some(_) => Match::No,
             None => Match::Maybe,
@@ -156,6 +164,14 @@ impl Rule {
             _ => Match::Maybe,
         }
     }
+}
+
+/// 스토어 앱은 이 두 폴더에만 설치된다.
+fn is_store_app(program: &str) -> bool {
+    let program = program.to_lowercase();
+    ["\\windowsapps\\", "\\systemapps\\"]
+        .iter()
+        .any(|folder| program.contains(folder))
 }
 
 /// 방화벽은 이름으로 된 포트를 `Teredo,`처럼 쉼표를 붙여 낸다. 빈 칸을 빼고 다시 잇는다.
@@ -334,6 +350,7 @@ mod tests {
             protocol: TCP,
             ports: ports.into(),
             program: program.into(),
+            store: false,
             profiles: 2,
             conditional: false,
             unread: vec![],
@@ -357,6 +374,22 @@ mod tests {
         let mut conditional = rule("80", "");
         conditional.conditional = true;
         assert_eq!(conditional.matches(80, TCP, None, 2), Match::Maybe);
+    }
+
+    #[test]
+    fn store_app_rules_are_not_for_every_program() {
+        let store = Rule {
+            allow: Some(true),
+            protocol: ANY,
+            store: true,
+            ..rule("", "")
+        };
+        let server = "C:\\Example\\Server.exe";
+        let app = "C:\\Program Files\\WindowsApps\\Example\\App.exe";
+        assert_eq!(store.matches(8080, TCP, Some(server), 2), Match::No);
+        assert_eq!(store.matches(8080, TCP, Some(app), 2), Match::Maybe);
+        assert_eq!(store.matches(8080, TCP, None, 2), Match::Maybe);
+        assert!(!store.may_let_in(Target::Program(server), ANY));
     }
 
     #[test]

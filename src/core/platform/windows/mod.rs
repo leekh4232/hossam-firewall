@@ -456,7 +456,7 @@ pub fn wanted(change: &Change, keep: bool, record: u64) -> Result<State> {
             && r.profiles & current != 0
             && match target {
                 Target::Port(port) => {
-                    r.program.is_empty() && r.matches(port, protocol, None, current) != Match::No
+                    r.any_program() && r.matches(port, protocol, None, current) != Match::No
                 }
                 Target::Program(path) => r.may_be_for(path),
             }
