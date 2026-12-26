@@ -25,7 +25,7 @@ use job::Job;
 const REVOKE_PAGE: &str = "https://github.com/settings/apps/authorizations";
 
 /// 도움말이 여는 사용법
-const MANUAL_PAGE: &str = "https://hfw.hossam.kr/manual.html";
+const MANUAL_PAGE: &str = "https://hossam.kr/apps/hossam-firewall/manual.html";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

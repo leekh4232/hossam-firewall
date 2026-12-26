@@ -299,7 +299,10 @@ fn login_page_outside_github_is_not_opened() {
 fn manual_page_is_fixed() {
     let lab = lab(Memory::default(), vec![]);
     let manual = lab.feedback.page(Page::Manual);
-    assert_eq!(manual.as_deref(), Some("https://hfw.hossam.kr/manual.html"));
+    assert_eq!(
+        manual.as_deref(),
+        Some("https://hossam.kr/apps/hossam-firewall/manual.html")
+    );
 }
 
 #[test]
