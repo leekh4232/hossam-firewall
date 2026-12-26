@@ -109,17 +109,14 @@ fn set_groups(groups: &[gid_t]) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    /// `/usr`은 root도 쓰지 못하는 root 소유 폴더라 어디서 돌려도 아무것도 만들지 않는다.
     #[test]
     fn foreign_folder_explains_how_to_take_it_back() {
-        let dir = Path::new("/usr");
-        let create = || fs::File::create(dir.join("hossam-firewall-test"));
-        let error = with_user_files(dir, create).unwrap_err();
-        assert_eq!(error.code, "history_owner");
-        assert!(error.next.unwrap().ends_with(TAKE_BACK));
-
-        let missing = || fs::read(dir.join("hossam-firewall-test"));
-        let error = with_user_files(dir, missing).unwrap_err();
-        assert_eq!(error.code, "io_error");
+        let error = |kind: io::ErrorKind| {
+            with_user_files(Path::new("/usr"), || Err::<(), _>(kind.into())).unwrap_err()
+        };
+        let denied = error(io::ErrorKind::PermissionDenied);
+        assert_eq!(denied.code, "history_owner");
+        assert!(denied.next.unwrap().ends_with(TAKE_BACK));
+        assert_eq!(error(io::ErrorKind::NotFound).code, "io_error");
     }
 }
