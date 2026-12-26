@@ -243,7 +243,6 @@ async function refreshPreview() {
     if (target.asked !== question(target)) target.moved = false;
     target.preview = preview;
     target.asked = question(target);
-    if (change.action === "undo") target.original = preview.change;
     renderPreview();
     return !moved;
   } catch (error) {
@@ -584,7 +583,10 @@ const handlers = {
     const found = s.view.records.Ok.find((r) => r.id === Number(record));
     openChange(
       { action: "undo", target: { record: found.id } },
-      { recordText: `${found.label} · ${shortTime(found.time)}` },
+      {
+        original: { action: found.action, target: found.target },
+        recordText: `${found.label} · ${shortTime(found.time)}`,
+      },
     );
   },
   "clear-query": () => {

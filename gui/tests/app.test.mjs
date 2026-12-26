@@ -125,3 +125,14 @@ test("이미 보호하는 대상은 저장하지 않고, 저장할 때는 읽었
   assert.deepEqual(last("save_protected").seen, protectedNow);
   assert.equal(last("save_protected").items.length, 2);
 });
+
+test("되돌릴 값이 이미 밖에서 바뀌었어도 대상을 알고 그 화면으로 간다", async () => {
+  const target = { port: 7000, protocol: "tcp" };
+  const record = { id: 3, time: "2026-01-02T03:04:05+09:00", via: "gui", action: "port_close", target, status: "applied" };
+  view.records.Ok = [{ ...record, label: "포트 7000 닫기", undoable: true }];
+  answers.preview = () => Promise.reject({ code: "changed_elsewhere", details: { recorded: null, now: null } });
+  await press("undo", { record: "3" });
+  assert.match(String(box.innerHTML), /되돌리지 않았습니다/);
+  await press("show-target");
+  assert.match(String(element("root").innerHTML), /<h1>포트<\/h1>/);
+});
