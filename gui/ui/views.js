@@ -67,7 +67,7 @@ const progress = (names, now, texts = {}) =>
     }),
   );
 
-const empty = (title, text, actions) => html`<div class="empty"><strong>${title}</strong><p>${text}</p>
+const empty = (title, text, actions) => html`<div class="empty"><strong>${title}</strong><p class="lines">${text}</p>
 <div class="actions">${actions}</div></div>`;
 
 const isWindows = (s) => (s.view?.platform ?? s.platform) === "windows";
@@ -619,7 +619,7 @@ ${changes([
   ["지금 값", mark(stateWords(error.details.now, isWindows(s)))],
 ])}${actions(close("닫기"), button("화면에서 보기", "show-target", { look: "main" }))}`;
   return html`${title("하지 못했습니다")}${notice("bad", html`<strong>${error.message}</strong>`)}
-${error.next && html`<p>${error.next}</p>`}${actions(close("닫기"), retry)}`;
+${error.next && html`<p class="lines">${error.next}</p>`}${actions(close("닫기"), retry)}`;
 }
 
 // G27

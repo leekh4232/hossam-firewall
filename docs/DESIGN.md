@@ -239,6 +239,7 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 | GitHub 로그인 토큰 | 키체인 | 자격 증명 관리자 |
 | 계속 유지할 pf 규칙 | `/Library/Application Support/hossam-firewall/keep.conf` (root 소유) | 방화벽 규칙에 저장됨 |
 
+- 맥에서 `sudo`로 실행하면 변경 기록은 홈 폴더 주인의 권한으로 읽고 씀. root 권한으로 만든 뒤 소유자를 바꾸면 사용자 폴더의 심볼릭 링크를 따라갈 수 있어 소유자를 바꾸지 않음. 이미 다른 계정의 소유이면 `history_owner` 오류와 되돌리는 명령을 냄(0.1.3)
 - pf 앵커: `com.apple/hossam-firewall-temp`(재부팅까지), `com.apple/hossam-firewall-keep`(계속). 바꿀 때마다 앵커 하나의 규칙 전체를 다시 넣음
 - 윈도우 규칙: `Name`은 `hossam-firewall-<기록 번호>`. `Grouping`은 `@<dll>, <문자열 번호>` 형식만 받아 쓰지 않음. 다른 프로그램의 규칙은 이름이 겹칠 수 있어 이름, 방향, 프로그램, 프로토콜, 포트를 함께 견줌
 

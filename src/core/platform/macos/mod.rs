@@ -1,5 +1,6 @@
 mod alf;
 mod listeners;
+mod owner;
 mod pf;
 mod root;
 
@@ -21,6 +22,7 @@ use crate::core::protect::Item;
 use pf::KEEP_FILES;
 
 pub use alf::{AppFirewall, apps};
+pub use owner::with_user_files;
 pub use pf::set_port;
 
 pub const NAME: &str = "macos";

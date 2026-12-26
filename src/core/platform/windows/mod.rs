@@ -4,6 +4,7 @@ mod firewall;
 mod net;
 mod rules;
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -597,6 +598,11 @@ pub fn user_dir() -> Result<PathBuf> {
     std::env::var_os("LOCALAPPDATA")
         .map(|dir| Path::new(&dir).join("hossam-firewall"))
         .ok_or_else(|| Error::failed("no_home", "사용자 폴더를 찾지 못했습니다."))
+}
+
+/// 관리자 작업은 따로 띄운 프로세스가 해서, 이 폴더는 늘 사용자 권한으로 다룬다.
+pub fn with_user_files<T>(_: &Path, work: impl FnOnce() -> io::Result<T>) -> Result<T> {
+    Ok(work()?)
 }
 
 pub fn is_system_path(path: &str) -> bool {
