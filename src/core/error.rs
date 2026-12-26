@@ -59,6 +59,15 @@ impl Error {
         .next("다시 하려면 인증 창에서 승인하세요.")
     }
 
+    /// 승인된 뒤의 작업이 끝났는지 알 수 없음. 기록은 「확인 필요」로 남긴다.
+    pub fn unknown_result() -> Self {
+        Self::failed(
+            "result_unknown",
+            "바꾸는 작업을 시작했지만 끝났는지 확인하지 못했습니다.",
+        )
+        .next("새로 고침으로 지금 값을 확인한 뒤 필요하면 다시 하세요.")
+    }
+
     pub fn next(mut self, next: impl Into<String>) -> Self {
         self.next = Some(next.into());
         self

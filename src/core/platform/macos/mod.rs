@@ -4,8 +4,6 @@ mod owner;
 mod pf;
 mod root;
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -16,12 +14,13 @@ use chrono::{DateTime, Local, TimeZone};
 use serde::Serialize;
 
 use super::Set;
+use crate::core::Goal;
 use crate::core::error::{Error, Result};
 use crate::core::model::*;
-use crate::core::protect::Item;
+use crate::core::protect::{self, Item};
 use pf::KEEP_FILES;
 
-pub use alf::{AppFirewall, apps};
+pub use alf::AppFirewall;
 pub use owner::with_user_files;
 pub use pf::set_port;
 
@@ -75,18 +74,32 @@ pub fn status(with_pf: bool) -> Result<Status> {
     Ok(Status { app_firewall, pf })
 }
 
-/// 관리자 권한 없이는 이 사용자의 프로그램만 보인다.
+pub fn apps() -> Result<Section<App>> {
+    Ok(alf::apps(&alf::listed()))
+}
+
+/// 다른 사용자의 것까지 읽지 못하면, 포트 규칙을 읽을 때 본 것을 더하고 일부만 읽은 것으로 둔다.
 pub fn listeners() -> Section<Listener> {
-    let mut found = listeners::read();
-    let hidden = pf::last().and_then(|r| r.hidden);
-    let missing = hidden.is_none().then_some("needs_admin");
-    for listener in hidden.unwrap_or_default() {
-        if !found.contains(&listener) {
-            found.push(listener);
+    let all = listeners::read_all();
+    let missing = all.is_none().then_some("needs_admin");
+    let hidden = all.or_else(|| pf::last()?.hidden).unwrap_or_default();
+    Section::new(merge(listeners::read(), hidden), missing)
+}
+
+/// 같은 연결 대기를 두 도구가 주소만 다르게 적기도 한다.
+fn merge(mut found: Vec<Listener>, others: Vec<Listener>) -> Vec<Listener> {
+    for other in others {
+        let known = found.iter().any(|l| {
+            (l.port, l.protocol) == (other.port, other.protocol)
+                && (other.program.is_none()
+                    || (&l.program, l.local_only) == (&other.program, other.local_only))
+        });
+        if !known {
+            found.push(other);
         }
     }
     found.sort_by_key(|l| l.port);
-    Section::new(found, missing)
+    found
 }
 
 pub fn ports(with_pf: bool) -> Result<Ports> {
@@ -107,19 +120,17 @@ fn port_rules(reading: Option<&pf::Reading>) -> Section<PortRule> {
     }
 }
 
-pub fn diagnose(port: u16, with_pf: bool) -> Result<Diagnosis> {
+pub fn diagnose(port: u16, protocol: Option<Proto>, with_pf: bool) -> Result<Diagnosis> {
     let pf = reading(with_pf)?;
     let listeners = listeners();
-    let here: Vec<_> = listeners.items.iter().filter(|l| l.port == port).collect();
+    let here = listeners.on(port, protocol);
     let complete = listeners.state == CheckState::Ok;
     let firewall = AppFirewall::read();
-    Ok(checks(
-        port,
-        &here,
-        complete,
-        pf.as_ref(),
-        alf::check(&here, &firewall, alf::program_state),
-    ))
+    let listed = alf::listed();
+    Ok(Diagnosis::worst(&here, |here| {
+        let app_firewall = alf::check(here, &firewall, &listed);
+        checks(port, here, complete, pf.as_ref(), app_firewall)
+    }))
 }
 
 fn checks(
@@ -156,20 +167,13 @@ pub fn overview(step: &dyn Fn()) -> Result<Overview<Status>> {
     step();
     let listeners = listeners();
     step();
-    let apps = apps()?;
+    let listed = alf::listed();
+    let apps = alf::apps(&listed);
     step();
     let pf = pf::last();
     let complete = listeners.state == CheckState::Ok;
-    // 프로그램마다 도구를 불러야 해서 한 번 본 것은 다시 묻지 않는다.
-    let known = RefCell::new(HashMap::new());
-    let state_of = |program: &str| {
-        *known
-            .borrow_mut()
-            .entry(program.to_string())
-            .or_insert_with(|| alf::program_state(program))
-    };
     let rows = waiting(&listeners.items, app_of, |port, here| {
-        let app_firewall = alf::check(here, &status.app_firewall, state_of);
+        let app_firewall = alf::check(here, &status.app_firewall, &listed);
         checks(port, here, complete, pf.as_ref(), app_firewall)
     });
     Ok(Overview {
@@ -182,12 +186,21 @@ pub fn overview(step: &dyn Fn()) -> Result<Overview<Status>> {
 }
 
 /// 이 변경이 처음 만드는 시스템 파일
-pub fn installs(change: &Change, keep: bool) -> Vec<&'static str> {
-    let first = !Path::new(KEEP_FILES[1]).exists();
-    if keep && first && matches!(change, Change::PortClose { .. }) {
+pub fn installs(change: &Change, keep: bool, goal: &Goal) -> Vec<&'static str> {
+    if closes_at_boot(change, keep, goal) && !Path::new(KEEP_FILES[1]).exists() {
         KEEP_FILES.to_vec()
     } else {
         vec![]
+    }
+}
+
+/// 되돌릴 때는 되살릴 값에 부팅 규칙이 있는지로 가린다.
+fn closes_at_boot(change: &Change, keep: bool, goal: &Goal) -> bool {
+    match goal {
+        Goal::Do => keep && matches!(change, Change::PortClose { .. }),
+        Goal::Restore { want, .. } => {
+            matches!(want, State::Port { rules, .. } if rules.iter().any(|r| r.starts_with("boot/")))
+        }
     }
 }
 
@@ -200,16 +213,16 @@ pub fn cut_by_firewall_on(
     if AppFirewall::read().block_all != Some(false) {
         return items;
     }
+    let listed = alf::listed();
+    let allowed = |path: &str| listed.allows(&listed.target(path.into(), alf::main_program));
     items.retain(|item| match item {
-        Item::App { path, .. } => alf::app_state(path) != AppState::Allowed,
+        Item::App { path, .. } => !allowed(path),
         Item::Port { port, .. } => {
             let here: Vec<_> = listeners.iter().filter(|l| l.port == *port).collect();
             here.is_empty()
-                || here.iter().any(|l| {
-                    l.program
-                        .as_deref()
-                        .is_none_or(|p| alf::program_state(p) != AppState::Allowed)
-                })
+                || here
+                    .iter()
+                    .any(|l| l.program.as_deref().is_none_or(|p| !listed.allows(p)))
         }
     });
     items
@@ -223,6 +236,7 @@ pub fn resolve(change: Change) -> Result<Change> {
         let full = full.into_os_string().into_string();
         full.ok()
             .filter(|p| !p.chars().any(char::is_control))
+            .map(|full| alf::listed().target(full, alf::main_program))
             .ok_or_else(|| Error::usage("앱 경로에 쓸 수 없는 글자가 있습니다."))
     };
     Ok(match change {
@@ -238,20 +252,23 @@ pub fn resolve(change: Change) -> Result<Change> {
 }
 
 pub fn read_state(change: &Change) -> Result<State> {
-    let toggle = |value: Option<bool>| {
-        value
-            .map(|enabled| State::Toggle { enabled })
-            .ok_or_else(unreadable)
-    };
-    let firewall = AppFirewall::read;
     match change {
-        Change::AppAllow { path } | Change::AppBlock { path } => match alf::app_state(path) {
+        Change::AppAllow { path } | Change::AppBlock { path } => match alf::listed().state(path) {
             AppState::NotChecked => Err(unreadable()),
             app => Ok(State::App { app, rules: vec![] }),
         },
-        Change::FirewallSet { .. } => toggle(firewall().enabled),
-        Change::BlockAllSet { .. } => toggle(firewall().block_all),
-        Change::StealthSet { .. } => toggle(firewall().stealth),
+        // 하나를 바꾸면 macOS가 다른 값도 함께 바꾼다.
+        Change::FirewallSet { .. } | Change::BlockAllSet { .. } | Change::StealthSet { .. } => {
+            let now = AppFirewall::read();
+            match (now.enabled, now.block_all, now.stealth) {
+                (Some(enabled), Some(block_all), Some(stealth)) => Ok(State::Switches {
+                    enabled,
+                    block_all,
+                    stealth,
+                }),
+                _ => Err(unreadable()),
+            }
+        }
         _ => Err(unreadable()),
     }
 }
@@ -281,7 +298,8 @@ pub fn set_state(set: Set) -> Result<()> {
     } else {
         set.change.label()
     };
-    alf::set(&set.change, &set.to, &prompt)
+    let watch = protect::not_shown(&set.change, set.undo, &set.shown)?;
+    alf::set(&set.change, &set.to, &prompt, &watch)
 }
 
 pub fn save_protected(text: &str) -> Result<()> {
@@ -359,5 +377,56 @@ mod tests {
     fn reads_boot_time() {
         let text = "{ sec = 1797900000, usec = 123 } Tue Dec 22 08:00:00 2026";
         assert_eq!(parse_boot_time(text), Some(1_797_900_000));
+    }
+
+    #[test]
+    fn restoring_a_boot_rule_installs_the_boot_task() {
+        let open = Change::PortOpen {
+            port: 8080,
+            protocol: Proto::Tcp,
+        };
+        let state = |rules: &[&str]| State::Port {
+            blocked: !rules.is_empty(),
+            rules: rules.iter().map(|r| r.to_string()).collect(),
+        };
+        let restore = |want| Goal::Restore {
+            expect: state(&[]),
+            want,
+        };
+        assert!(closes_at_boot(
+            &open,
+            false,
+            &restore(state(&["keep/tcp", "boot/tcp"]))
+        ));
+        assert!(!closes_at_boot(
+            &open,
+            false,
+            &restore(state(&["temp/tcp"]))
+        ));
+        assert!(!closes_at_boot(&open, true, &Goal::Do));
+    }
+
+    #[test]
+    fn two_tools_do_not_repeat_the_same_listener() {
+        let listener = |port, address: &str, program: Option<&str>| Listener {
+            port,
+            protocol: Proto::Tcp,
+            address: address.into(),
+            local_only: address == "127.0.0.1",
+            program: program.map(Into::into),
+        };
+        let mine = vec![listener(80, "*", Some("/a"))];
+        let all = vec![
+            listener(80, "192.0.2.1", Some("/a")),
+            listener(80, "*", None),
+            listener(80, "127.0.0.1", Some("/b")),
+            listener(22, "*", None),
+        ];
+        let found = merge(mine, all);
+        let found: Vec<_> = found
+            .iter()
+            .map(|l| (l.port, l.program.as_deref()))
+            .collect();
+        assert_eq!(found, [(22, None), (80, Some("/a")), (80, Some("/b"))]);
     }
 }

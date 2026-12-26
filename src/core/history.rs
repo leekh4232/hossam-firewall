@@ -13,6 +13,8 @@ use super::platform::with_user_files;
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Pending,
+    /// 다른 창이나 명령이 지금 하는 중. 파일에는 적지 않는다.
+    Running,
     Applied,
     Failed,
     Undone,
@@ -34,6 +36,54 @@ pub struct Record {
     /// 실패했을 때의 오류 코드
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+impl Record {
+    /// 실패했어도 바뀐 것이 남아 있으면 되돌릴 수 있다.
+    pub fn undoable(&self) -> bool {
+        let left = self.before.is_some() && self.after.is_some() && self.before != self.after;
+        left && !matches!(self.change, Change::Undo { .. })
+            && matches!(self.status, Status::Applied | Status::Failed)
+    }
+}
+
+#[derive(Debug)]
+pub struct Loaded {
+    pub records: Vec<Record>,
+    /// 못 읽은 줄의 번호. 1부터 센다.
+    pub unreadable: Vec<usize>,
+}
+
+/// 못 읽은 줄은 다시 쓸 때 바이트 그대로 둔다. 새 판이 쓴 기록일 수 있다.
+enum Line {
+    Record(Box<Record>),
+    Unreadable(Vec<u8>),
+}
+
+impl Line {
+    fn parse(bytes: &[u8]) -> Self {
+        match serde_json::from_slice(bytes) {
+            Ok(record) => Self::Record(record),
+            Err(_) => Self::Unreadable(bytes.into()),
+        }
+    }
+
+    fn id(&self) -> Option<u64> {
+        match self {
+            Self::Record(record) => Some(record.id),
+            Self::Unreadable(bytes) => {
+                let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+                value.get("id")?.as_u64()
+            }
+        }
+    }
+
+    fn record(&mut self) -> Option<&mut Record> {
+        match self {
+            Self::Record(record) => Some(record),
+            Self::Unreadable(_) => None,
+        }
+    }
 }
 
 pub struct History {
@@ -61,8 +111,15 @@ impl History {
     }
 
     /// 재부팅으로 사라진 변경은 읽을 때 `expired`로 바꿔 보인다.
-    pub fn load(&self, booted: Option<DateTime<Local>>) -> Result<Vec<Record>> {
-        let mut records = self.read()?;
+    pub fn load(&self, booted: Option<DateTime<Local>>) -> Result<Loaded> {
+        let mut records = Vec::new();
+        let mut unreadable = Vec::new();
+        for (index, line) in self.read()?.into_iter().enumerate() {
+            match line {
+                Line::Record(record) => records.push(*record),
+                Line::Unreadable(_) => unreadable.push(index + 1),
+            }
+        }
         for r in &mut records {
             let before_boot = DateTime::parse_from_rfc3339(&r.time)
                 .ok()
@@ -72,13 +129,27 @@ impl History {
                 r.status = Status::Expired;
             }
         }
-        Ok(records)
+        if let Some(last) = records.last_mut()
+            && last.status == Status::Pending
+            && self.locked()
+        {
+            last.status = Status::Running;
+        }
+        Ok(Loaded {
+            records,
+            unreadable,
+        })
+    }
+
+    fn locked(&self) -> bool {
+        File::open(self.dir.join("lock"))
+            .is_ok_and(|file| matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock)))
     }
 
     pub fn begin(&self, via: Via, change: Change, keep: bool) -> Result<Record> {
-        let mut records = self.read()?;
+        let mut lines = self.read()?;
         let record = Record {
-            id: records.iter().map(|r| r.id).max().unwrap_or(0) + 1,
+            id: lines.iter().filter_map(Line::id).max().unwrap_or(0) + 1,
             time: Local::now().to_rfc3339_opts(SecondsFormat::Secs, false),
             via,
             change,
@@ -89,15 +160,15 @@ impl History {
             undone_by: None,
             error: None,
         };
-        records.push(record.clone());
-        self.write(&records)?;
+        lines.push(Line::Record(Box::new(record.clone())));
+        self.write(&lines)?;
         Ok(record)
     }
 
     /// 같은 번호의 기록을 바꾼다. `undone`이 있으면 그 기록을 되돌린 것으로 표시한다.
     pub fn finish(&self, record: &Record, undone: Option<u64>) -> Result<()> {
-        let mut records = self.read()?;
-        for r in &mut records {
+        let mut lines = self.read()?;
+        for r in lines.iter_mut().filter_map(Line::record) {
             if r.id == record.id {
                 *r = record.clone();
             } else if Some(r.id) == undone {
@@ -105,25 +176,28 @@ impl History {
                 r.undone_by = Some(record.id);
             }
         }
-        self.write(&records)
+        self.write(&lines)
     }
 
     /// 바꿀 것이 없던 변경과 인증 창에서 취소한 변경은 기록으로 남기지 않는다.
     pub fn discard(&self, id: u64) -> Result<()> {
-        let mut records = self.read()?;
-        records.retain(|r| r.id != id);
-        self.write(&records)
+        let mut lines = self.read()?;
+        lines.retain(|line| !matches!(line, Line::Record(r) if r.id == id));
+        self.write(&lines)
     }
 
     fn path(&self) -> PathBuf {
         self.dir.join("history.jsonl")
     }
 
-    fn write(&self, records: &[Record]) -> Result<()> {
-        let mut text = String::new();
-        for r in records {
-            text += &serde_json::to_string(r)?;
-            text.push('\n');
+    fn write(&self, lines: &[Line]) -> Result<()> {
+        let mut text = Vec::new();
+        for line in lines {
+            match line {
+                Line::Record(record) => serde_json::to_writer(&mut text, record)?,
+                Line::Unreadable(bytes) => text.extend(bytes),
+            }
+            text.push(b'\n');
         }
         let new = self.dir.join("history.jsonl.new");
         with_user_files(&self.dir, || {
@@ -132,20 +206,17 @@ impl History {
         })
     }
 
-    fn read(&self) -> Result<Vec<Record>> {
+    fn read(&self) -> Result<Vec<Line>> {
         let path = self.path();
-        let text = with_user_files(&self.dir, || match fs::read_to_string(&path) {
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
+        let text = with_user_files(&self.dir, || match fs::read(&path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
             text => text,
         })?;
-        text.lines()
-            .map(|line| {
-                serde_json::from_str(line).map_err(|e| {
-                    Error::failed("bad_history", format!("변경 기록을 읽지 못했습니다: {e}"))
-                        .next(format!("파일을 확인하세요: {}", path.display()))
-                })
-            })
-            .collect()
+        let text = text.strip_suffix(b"\n").unwrap_or(&text);
+        if text.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(text.split(|byte| *byte == b'\n').map(Line::parse).collect())
     }
 }
 
@@ -172,22 +243,73 @@ mod tests {
 
         let later = Local::now() + TimeDelta::hours(1);
         assert_eq!(
-            history.load(Some(later)).unwrap()[0].status,
+            history.load(Some(later)).unwrap().records[0].status,
             Status::Expired
         );
-        assert_eq!(history.load(None).unwrap()[0].status, Status::Applied);
+        assert_eq!(
+            history.load(None).unwrap().records[0].status,
+            Status::Applied
+        );
 
         second.status = Status::Applied;
         history.finish(&second, Some(first.id)).unwrap();
-        let first = &history.load(None).unwrap()[0];
+        let first = &history.load(None).unwrap().records[0];
         assert_eq!(first.change, change);
         assert_eq!(
             (first.status, first.undone_by),
             (Status::Undone, Some(second.id))
         );
 
+        history.begin(Via::Gui, change, true).unwrap();
+        let last = || history.load(None).unwrap().records.pop().unwrap().status;
+        assert_eq!(last(), Status::Pending);
         let _held = history.lock().unwrap();
+        assert_eq!(last(), Status::Running);
         assert_eq!(history.lock().unwrap_err().code, "busy");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_broken_line_does_not_stop_the_rest() {
+        let dir = std::env::temp_dir().join(format!("hossam-firewall-bad-{}", std::process::id()));
+        let history = History::open(dir.clone()).unwrap();
+        let change = Change::StealthSet { enabled: true };
+        history.begin(Via::Gui, change.clone(), true).unwrap();
+        let broken: &[u8] = b"{\"id\":7,\"action\":\"new_action\"}\n\xff\xfe broken\n";
+        let mut text = fs::read(history.path()).unwrap();
+        text.extend(broken);
+        fs::write(history.path(), text).unwrap();
+
+        let loaded = history.load(None).unwrap();
+        assert_eq!((loaded.records.len(), loaded.unreadable), (1, vec![2, 3]));
+        // 못 읽은 기록의 번호도 다시 쓰지 않는다.
+        let next = history.begin(Via::Gui, change, true).unwrap();
+        assert_eq!(next.id, 8);
+        history.discard(8).unwrap();
+        assert!(fs::read(history.path()).unwrap().ends_with(broken));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failure_that_left_a_change_can_be_undone() {
+        let state = |enabled| Some(State::Toggle { enabled });
+        let mut record = Record {
+            id: 1,
+            time: String::new(),
+            via: Via::Gui,
+            change: Change::StealthSet { enabled: true },
+            keep: true,
+            before: state(false),
+            after: state(true),
+            status: Status::Failed,
+            undone_by: None,
+            error: None,
+        };
+        assert!(record.undoable());
+        record.after = state(false);
+        assert!(!record.undoable());
+        record.after = state(true);
+        record.status = Status::Pending;
+        assert!(!record.undoable());
     }
 }

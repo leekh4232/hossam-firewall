@@ -4,9 +4,11 @@ use std::sync::Mutex;
 
 use chrono::{Local, SecondsFormat};
 
-use super::{listeners, root};
+use super::listeners;
+use super::root::{self, WATCH};
 use crate::core::error::{Error, Result};
 use crate::core::model::{Listener, PortRule, Proto, State};
+use crate::core::protect::{self, Item, found_error};
 use crate::core::{Goal, changed_elsewhere};
 
 const ANCHOR: &str = "com.apple/hossam-firewall";
@@ -36,11 +38,12 @@ echo "@@listeners"; "$LSOF" -nP -iTCP -sTCP:LISTEN -iUDP -F pPn 2>/dev/null
 exit 0
 "#;
 
-/// 인자: 할 일, 포트, 프로토콜 목록, 되돌릴 상태, 기대하는 지금 상태.
+/// 인자: 할 일, 포트, 프로토콜 목록, 되돌릴 상태, 기대하는 지금 상태, 권한을 얻은 뒤 다시 볼 보호 앱(없으면 빈 글).
 /// 상태는 `종류/프로토콜 ` 토큰을 이어 적는다. temp·keep은 앵커, boot는 부팅 때 읽는 파일이다.
+/// 도중에 실패하면 처음 상태로 되돌리고, 남은 상태를 알린 뒤 끝낸다.
 /// keep인 포트를 「재부팅까지」만 열면 앵커에서만 지우고 boot는 남긴다.
 const SET: &str = r#"
-op=$1 port=$2 protos=$3 want=$4 expect=$5
+op=$1 port=$2 protos=$3 want=$4 expect=$5; shift 5
 A=com.apple/hossam-firewall
 rules() {
   case $1 in
@@ -64,22 +67,37 @@ put() {
   fi
   if [ -z "$body" ]; then rm -f "$DIR/keep.conf" "$PLIST"; return; fi
   mkdir -p "$DIR" && chown root:wheel "$DIR" && chmod 755 "$DIR" || return
-  printf '%s\n' "$body" > "$DIR/keep.conf.new" && mv -f "$DIR/keep.conf.new" "$DIR/keep.conf" || return
-  cat > "$PLIST" <<END
+  if ! printf '%s\n' "$body" > "$DIR/keep.conf.new" || ! mv -f "$DIR/keep.conf.new" "$DIR/keep.conf"; then
+    rm -f "$DIR/keep.conf.new"; return 1
+  fi
+  if ! plist > "$PLIST.new" || ! mv -f "$PLIST.new" "$PLIST"; then rm -f "$PLIST.new"; return 1; fi
+}
+# pf를 켠 토큰을 남겨, 규칙이 모두 없어지면 반납할 수 있게 한다.
+plist() {
+  cat <<END
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>hossam-firewall.keep</string>
 <key>ProgramArguments</key><array>
-<string>/sbin/pfctl</string><string>-E</string>
-<string>-a</string><string>$A-keep</string>
-<string>-f</string><string>$DIR/keep.conf</string>
+<string>/bin/sh</string><string>-c</string>
+<string>/sbin/pfctl -E -a $A-keep -f "$DIR/keep.conf" 2&gt;&amp;1 | /usr/bin/sed -n 's/^Token : //p' &gt; $TOKEN</string>
 </array>
 <key>RunAtLoad</key><true/>
 </dict></plist>
 END
 }
 
+i=0
+for app in "$@"; do
+  if [ -n "$app" ]; then while IFS= read -r p; do
+    if inside "$p" "$app"; then found $i; fi
+  done <<END
+$(holders "$port")
+END
+  fi
+  i=$((i + 1))
+done
 "$PFCTL" -s info >/dev/null 2>&1 || { echo "pfctl failed"; exit 1; }
 cur=$(state)
 echo "@@state $cur"
@@ -100,30 +118,37 @@ else
     if [ -n "$on" ]; then want="$want$kind/$p "; fi
   done; done
 fi
-for kind in temp keep boot; do
-  have= need=
-  for p in tcp udp; do
-    if has "$cur" $kind/$p; then have="$have $p"; fi
-    if has "$want" $kind/$p; then need="$need $p"; fi
+move() {
+  from=$(state)
+  for kind in temp keep boot; do
+    have= need=
+    for p in tcp udp; do
+      if has "$from" $kind/$p; then have="$have $p"; fi
+      if has "$1" $kind/$p; then need="$need $p"; fi
+    done
+    if [ "$have" != "$need" ]; then put $kind "$need" || { echo "$kind rules failed"; return 1; }; fi
   done
-  if [ "$have" != "$need" ]; then put $kind "$need" || exit 1; fi
-done
+}
 # pf는 참조 토큰으로 켜고, 이 앱의 규칙이 모두 없어지면 반납한다.
 # 토큰을 /var/run에 두어 재부팅하면 규칙과 함께 사라지게 한다.
-if [ -n "$(rules temp; rules keep)" ]; then
-  if [ ! -f "$TOKEN" ] || ! "$PFCTL" -s info 2>/dev/null | grep -q '^Status: Enabled'; then
-    token=$("$PFCTL" -E 2>&1 | sed -n 's/^Token : //p')
-    if [ -z "$token" ]; then echo "pf enable failed"; exit 1; fi
-    echo "$token" > "$TOKEN"
+hold() {
+  if [ -n "$(rules temp; rules keep)" ]; then
+    if [ ! -s "$TOKEN" ] || ! "$PFCTL" -s info 2>/dev/null | grep -q '^Status: Enabled'; then
+      token=$("$PFCTL" -E 2>&1 | sed -n 's/^Token : //p')
+      if [ -z "$token" ]; then echo "pf enable failed"; return 1; fi
+      echo "$token" > "$TOKEN"
+    fi
+  elif [ -f "$TOKEN" ]; then
+    "$PFCTL" -q -X "$(cat "$TOKEN")" >/dev/null 2>&1
+    rm -f "$TOKEN"
   fi
-elif [ -f "$TOKEN" ]; then
-  "$PFCTL" -q -X "$(cat "$TOKEN")" >/dev/null 2>&1
-  rm -f "$TOKEN"
-fi
-echo "@@state $(state)"
-dump
-new=$(state)
-[ "$new" = "$want" ] || { echo "rules differ after change"; exit 1; }
+}
+finish() { echo "@@state $(state)"; dump; exit $1; }
+# 폴더를 못 쓰는 것처럼 되돌리기도 막힐 수 있어, 한 갈래가 실패해도 나머지는 되돌린다.
+back() { move "$cur" >/dev/null; hold >/dev/null; finish 1; }
+move "$want" && hold || back
+if [ "$(state)" != "$want" ]; then echo "rules differ after change"; back; fi
+finish 0
 "#;
 
 /// 「계속」을 고르면 만드는 파일
@@ -228,6 +253,7 @@ pub fn set_port(
     open: bool,
     keep: bool,
     goal: &Goal,
+    watch: &[Item],
 ) -> Result<PortSet> {
     let op = match (goal, open, keep) {
         (Goal::Restore { .. }, ..) => "set",
@@ -246,13 +272,29 @@ pub fn set_port(
         (_, true) => "엽니다",
         (_, false) => "닫습니다",
     };
-    let script = [PATHS, DUMP, SET].concat();
+    let apps = watch.iter().map(|item| match item {
+        Item::App { path, .. } => protect::real(path),
+        Item::Port { .. } => String::new(),
+    });
+    let args = [
+        op.into(),
+        port.to_string(),
+        protocols.join(" "),
+        want,
+        expect,
+    ];
+    let args: Vec<String> = args.into_iter().chain(apps).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let script = [PATHS, WATCH, DUMP, SET].concat();
     let out = root::run(
         &format!("{port}번 포트({})를 {verb}.", protocol.label()),
         &script,
-        &[op, &port.to_string(), &protocols.join(" "), &want, &expect],
+        &args,
         "",
     )?;
+    if let Some(item) = out.found(watch) {
+        return Err(found_error(item));
+    }
     let mut states = out
         .text
         .lines()
@@ -465,7 +507,7 @@ while [ $# -gt 0 ]; do case $1 in
   -s) show=$2; shift ;;
   -f) cat > "$d/$a.rules"; exit ;;
   -F) rm -f "$d/$a.rules"; exit ;;
-  -E) touch "$d/on"; echo "Token : 42" >&2; exit ;;
+  -E) [ -f "$d/broken" ] && exit 1; touch "$d/on"; echo "Token : 42" >&2; exit ;;
   -X) [ "$2" = 42 ] && rm "$d/on"; exit ;;
 esac; shift; done
 case $show in
@@ -480,13 +522,14 @@ exit 0
             Self(dir)
         }
 
-        fn run(&self, args: [&str; 5]) -> (i32, Vec<String>) {
+        fn run<const N: usize>(&self, args: [&str; N]) -> (i32, Vec<String>) {
             let d = self.0.display();
             let paths = format!(
-                "PFCTL={d}/pfctl\nDIR={d}/shared\nPLIST={d}/keep.plist\nTOKEN={d}/token\nchown() {{ :; }}\n"
+                "PFCTL={d}/pfctl\nDIR={d}/shared\nPLIST={d}/keep.plist\nTOKEN={d}/token\nchown() {{ :; }}\n\
+                 LSOF=lsof; lsof() {{ case \"$*\" in *:7000*) echo 7 ;; *'-p 7 '*) echo n/A/예시.app/run ;; esac; }}\n"
             );
             let out = Command::new("/bin/sh")
-                .args(["-c", &[&paths, DUMP, SET].concat(), "test"])
+                .args(["-c", &[&paths, WATCH, DUMP, SET].concat(), "test"])
                 .args(args)
                 .output()
                 .unwrap();
@@ -541,5 +584,54 @@ exit 0
         let (_, states) = fake.run(["open-keep", "8080", "tcp", "", ""]);
         assert_eq!(states[1], "");
         assert!(!fake.has("keep.plist") && !fake.has("shared/keep.conf"));
+    }
+
+    #[test]
+    fn a_failed_close_leaves_nothing_behind() {
+        let fake = Fake::new("fail");
+        fs::write(fake.0.join("broken"), "").unwrap();
+        let (code, states) = fake.run(["close", "8080", "tcp", "", ""]);
+        assert_eq!((code, &states[..]), (1, &["".into(), "".into()][..]));
+
+        fs::remove_file(fake.0.join("broken")).unwrap();
+        // 폴더 자리에 파일이 있어 부팅 때 읽을 파일을 쓰지 못한다.
+        fs::write(fake.0.join("shared"), "").unwrap();
+        let (code, states) = fake.run(["close-keep", "8080", "tcp", "", ""]);
+        assert_eq!((code, &states[..]), (1, &["".into(), "".into()][..]));
+        assert!(!fake.has("on") && !fake.has("token") && !fake.has("keep.plist"));
+    }
+
+    #[test]
+    fn a_hidden_protected_app_stops_the_close() {
+        let fake = Fake::new("watch");
+        let (code, states) = fake.run(["close", "7000", "tcp", "", "", "", "/A/예시.app"]);
+        assert_eq!((code, states.len()), (6, 0));
+        assert!(!fake.has("on"));
+        assert_eq!(fake.run(["close", "7000", "tcp", "", "", "/A/예"]).0, 0);
+    }
+
+    #[test]
+    fn the_boot_task_leaves_its_token() {
+        let fake = Fake::new("boot");
+        fake.run(["close-keep", "8080", "tcp", "", ""]);
+        let command = Command::new("/usr/bin/plutil")
+            .args(["-extract", "ProgramArguments.2", "raw"])
+            .arg(fake.0.join("keep.plist"))
+            .output()
+            .unwrap();
+        let command = String::from_utf8(command.stdout).unwrap();
+        // 재부팅한 것처럼 규칙과 토큰을 지우고 부팅 작업을 돌린다.
+        for name in ["on", "token", "com.apple_hossam-firewall-keep.rules"] {
+            fs::remove_file(fake.0.join(name)).unwrap();
+        }
+        let pfctl = fake.0.join("pfctl").display().to_string();
+        let command = command.replace("/sbin/pfctl", &pfctl);
+        Command::new("/bin/sh")
+            .args(["-c", &command])
+            .status()
+            .unwrap();
+        assert!(fake.has("on") && fake.has("token"));
+        fake.run(["open-keep", "8080", "tcp", "", ""]);
+        assert!(!fake.has("on") && !fake.has("token"));
     }
 }

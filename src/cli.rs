@@ -1,5 +1,6 @@
 //! 명령 모드. 표준 출력에는 JSON 하나만 내고 암호나 답을 기다리지 않는다.
 
+use std::io::Write;
 use std::process::ExitCode;
 
 use clap::error::ErrorKind;
@@ -140,11 +141,11 @@ pub fn run() -> ExitCode {
             if e.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
                 && std::env::args_os().len() == 1 =>
         {
-            print!("{e}");
+            let _ = e.print();
             return ExitCode::SUCCESS;
         }
         Err(e) => {
-            eprint!("{e}");
+            let _ = e.print();
             Err(Error::usage("명령이나 인자가 잘못되었습니다.")
                 .next("hossam-firewall --help로 쓰는 법을 확인하세요."))
         }
@@ -162,7 +163,8 @@ pub fn run() -> ExitCode {
     if !warnings.is_empty() {
         out["warnings"] = json!(warnings);
     }
-    println!("{out:#}");
+    // 받는 쪽이 `head`처럼 먼저 끝나면 쓰지 못한다.
+    let _ = writeln!(std::io::stdout(), "{out:#}");
     code
 }
 
@@ -170,15 +172,21 @@ fn execute(command: Command, warnings: &mut Vec<&'static str>) -> Result<Value> 
     let (change, keep) = match command {
         Command::Status(p) => return to_json(platform::status(p.with_pf)?),
         Command::Diagnose { port, with_pf } => {
-            return to_json(platform::diagnose(port, with_pf.with_pf)?);
+            return to_json(platform::diagnose(port, None, with_pf.with_pf)?);
         }
         Command::Port(PortCommand::List(p)) => return to_json(platform::ports(p.with_pf)?),
         Command::App(AppCommand::List) => return to_json(platform::apps()?),
         Command::Protect(ProtectCommand::List) => return to_json(protect::load()?),
         Command::History { limit, offset } => {
-            let records = core::records()?;
+            let loaded = core::records()?;
+            let records = loaded.records;
             let page: Vec<_> = records.iter().rev().skip(offset).take(limit).collect();
-            return Ok(json!({"total": records.len(), "records": page}));
+            let mut out = json!({"total": records.len(), "records": page});
+            if !loaded.unreadable.is_empty() {
+                warnings.push("unreadable_history_lines");
+                out["unreadable_lines"] = json!(loaded.unreadable);
+            }
+            return Ok(out);
         }
         Command::Port(PortCommand::Open(p)) => (
             Change::PortOpen {
@@ -217,12 +225,16 @@ fn execute(command: Command, warnings: &mut Vec<&'static str>) -> Result<Value> 
         ),
         Command::Undo { record } => (Change::Undo { record }, true),
     };
-    eprintln!("관리자 인증이 필요하면 화면에 창이 뜹니다. 60초 안에 승인하세요.");
+    let _ = writeln!(
+        std::io::stderr(),
+        "관리자 인증이 필요하면 화면에 창이 뜹니다. 60초 안에 승인하세요."
+    );
     let request = Request {
         change,
         keep,
         via: Via::Command,
         typed: None,
+        found: vec![],
     };
     let applied = core::apply(request, &|| {})?;
     warnings.extend(&applied.warnings);

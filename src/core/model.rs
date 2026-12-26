@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -158,9 +159,48 @@ impl AppState {
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum State {
-    Port { blocked: bool, rules: Vec<String> },
-    App { app: AppState, rules: Vec<String> },
-    Toggle { enabled: bool },
+    Port {
+        blocked: bool,
+        rules: Vec<String>,
+    },
+    App {
+        app: AppState,
+        rules: Vec<String>,
+    },
+    /// 맥 앱 방화벽의 세 스위치. 하나를 바꾸면 macOS가 다른 것도 함께 바꾼다.
+    /// 읽을 때 [`State::Toggle`]보다 먼저 맞춰 보도록 앞에 둔다.
+    Switches {
+        enabled: bool,
+        block_all: bool,
+        stealth: bool,
+    },
+    Toggle {
+        enabled: bool,
+    },
+}
+
+impl State {
+    /// `other`가 스위치 하나만 적은 값이면 그 스위치만 견준다.
+    /// 바꾸기 전에는 macOS가 함께 바꿀 값을 모르고, 0.1.3 이하의 기록도 하나만 적었다.
+    pub fn matches(&self, other: &State, change: &Change) -> bool {
+        let (
+            State::Switches {
+                enabled,
+                block_all,
+                stealth,
+            },
+            State::Toggle { enabled: wanted },
+        ) = (self, other)
+        else {
+            return self == other;
+        };
+        let now = match change {
+            Change::BlockAllSet { .. } => block_all,
+            Change::StealthSet { .. } => stealth,
+            _ => enabled,
+        };
+        now == wanted
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
@@ -219,6 +259,15 @@ pub struct Unread {
     /// 못 읽은 속성. 규칙을 통째로 못 읽었으면 `rule`
     pub field: &'static str,
     pub reason: String,
+}
+
+impl Section<Listener> {
+    /// 그 포트에서 기다리는 것. 프로토콜을 정하지 않으면 모두
+    pub fn on(&self, port: u16, protocol: Option<Proto>) -> Vec<&Listener> {
+        let parts = protocol.unwrap_or(Proto::Both).parts();
+        let here = |l: &&Listener| l.port == port && parts.contains(&l.protocol);
+        self.items.iter().filter(here).collect()
+    }
 }
 
 impl<T> Section<T> {
@@ -290,6 +339,9 @@ impl Check {
 #[derive(Clone, Debug, Serialize)]
 pub struct Diagnosis {
     pub port: u16,
+    /// 이 포트에서 TCP와 UDP를 모두 받을 때, 결론이 어느 쪽 것인지
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<Proto>,
     pub verdict: &'static str,
     pub checks: Vec<Check>,
 }
@@ -311,9 +363,46 @@ impl Diagnosis {
         };
         Self {
             port,
+            protocol: None,
             verdict,
             checks,
         }
+    }
+
+    /// 프로토콜과 프로그램마다 따로 보고 가장 나쁜 것을 고른다. 막음, 확인 못 함, 정상 순이다.
+    /// 합쳐서 보면 UDP의 허용 규칙 때문에 TCP도 열린 것으로 보인다.
+    pub fn worst(here: &[&Listener], diagnose: impl Fn(&[&Listener]) -> Self) -> Self {
+        let mut groups: Vec<Vec<&Listener>> = Vec::new();
+        for listener in here {
+            let same = |group: &&mut Vec<&Listener>| {
+                (group[0].protocol, &group[0].program) == (listener.protocol, &listener.program)
+            };
+            match groups.iter_mut().find(same) {
+                Some(group) => group.push(listener),
+                None => groups.push(vec![listener]),
+            }
+        }
+        // 바깥에서 받는 것이 있으면 안에서만 받는 프로그램은 원인이 아니다.
+        let outside = |group: &Vec<&Listener>| group.iter().any(|l| !l.local_only);
+        if groups.iter().any(outside) {
+            groups.retain(outside);
+        }
+        let rank = |d: &Self| {
+            let has = |state| d.checks.iter().any(|c| c.state == state);
+            match () {
+                _ if has(CheckState::Blocked) => 0,
+                _ if has(CheckState::NotChecked) => 1,
+                _ => 2,
+            }
+        };
+        let mixed = groups
+            .iter()
+            .any(|g| g[0].protocol != groups[0][0].protocol);
+        let found = groups.iter().map(|group| Self {
+            protocol: mixed.then_some(group[0].protocol),
+            ..diagnose(group)
+        });
+        found.min_by_key(rank).unwrap_or_else(|| diagnose(&[]))
     }
 }
 
@@ -397,6 +486,25 @@ pub fn app_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
+/// 견줄 때 쓰는 경로 조각. 방화벽은 같은 경로를 소문자로(윈도우), 한글을 자모로 나눠(맥) 내기도 한다.
+fn path_parts(path: &str) -> Vec<String> {
+    let text: String = path.nfc().flat_map(char::to_lowercase).collect();
+    text.trim_start_matches(r"\\?\")
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .map(Into::into)
+        .collect()
+}
+
+pub fn same_path(a: &str, b: &str) -> bool {
+    path_parts(a) == path_parts(b)
+}
+
+/// `path`가 `parent`이거나 그 안에 있는지
+pub fn inside(path: &str, parent: &str) -> bool {
+    path_parts(path).starts_with(&path_parts(parent))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,6 +527,53 @@ mod tests {
     }
 
     #[test]
+    fn protocols_are_judged_apart() {
+        let listener = |protocol, local_only| Listener {
+            port: 53,
+            protocol,
+            address: "*".into(),
+            local_only,
+            program: None,
+        };
+        // UDP만 허용됨
+        let diagnose = |here: &[&Listener]| {
+            let state = match here.iter().any(|l| l.protocol == Proto::Udp) {
+                true => CheckState::Ok,
+                false => CheckState::Blocked,
+            };
+            Diagnosis::new(53, vec![Check::new("allow_rule", state, None)])
+        };
+        let (udp, tcp) = (listener(Proto::Udp, false), listener(Proto::Tcp, false));
+        let worst = Diagnosis::worst(&[&udp, &tcp], diagnose);
+        assert_eq!(
+            (worst.verdict, worst.protocol),
+            ("no_allow_rule", Some(Proto::Tcp))
+        );
+        let inner = listener(Proto::Tcp, true);
+        let worst = Diagnosis::worst(&[&udp, &inner], diagnose);
+        assert_eq!(
+            (worst.verdict, worst.protocol),
+            ("firewall_not_cause", None)
+        );
+        assert_eq!(Diagnosis::worst(&[], diagnose).verdict, "no_allow_rule");
+    }
+
+    #[test]
+    fn a_single_switch_is_compared_alone() {
+        let now = State::Switches {
+            enabled: true,
+            block_all: true,
+            stealth: false,
+        };
+        let json = serde_json::to_string(&now).unwrap();
+        assert_eq!(serde_json::from_str::<State>(&json).unwrap(), now);
+        let old: State = serde_json::from_str(r#"{"enabled":false}"#).unwrap();
+        assert!(now.matches(&old, &Change::StealthSet { enabled: false }));
+        assert!(!now.matches(&old, &Change::BlockAllSet { enabled: false }));
+        assert!(now.matches(&now, &Change::BlockAllSet { enabled: true }));
+    }
+
+    #[test]
     fn one_row_for_both_address_families() {
         let listener = |address: &str, program: &str| Listener {
             port: 3000,
@@ -436,6 +591,21 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].addresses, ["0.0.0.0", "::1"]);
         assert!(!rows[0].local_only);
+    }
+
+    #[test]
+    fn the_same_path_may_be_written_differently() {
+        let app = "C:\\Program Files\\Example\\Remote.exe";
+        assert!(same_path(app, "c:\\program files\\example\\remote.exe"));
+        assert!(same_path(app, &format!(r"\\?\{app}")));
+        assert!(inside(app, "c:\\program files\\example"));
+        assert!(!inside(app, "c:\\program files\\exam"));
+        // 「원격」을 자모로 나눈 글
+        let split: String = "/Applications/원격.app".nfd().collect();
+        assert!(inside(
+            &format!("{split}/Contents/MacOS/r"),
+            "/Applications/원격.app"
+        ));
     }
 
     #[test]

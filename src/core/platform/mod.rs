@@ -11,6 +11,7 @@ mod windows;
 pub use windows::*;
 
 use super::model::{Change, State, Via};
+use super::protect::Item;
 
 /// 상태를 `from`에서 `to`로 바꾸라는 요청. 윈도우는 관리자 쪽에서 보호 목록을 다시 검사한다.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -21,4 +22,6 @@ pub struct Set {
     pub to: State,
     pub via: Via,
     pub typed: Option<String>,
+    /// 사람에게 보인 보호 대상. 관리자 권한으로 다시 검사해 이 밖의 것이 막히면 멈춘다.
+    pub shown: Vec<Item>,
 }
