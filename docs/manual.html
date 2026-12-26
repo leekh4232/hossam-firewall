@@ -32,7 +32,7 @@
   </header>
   <div class="wrap manual-top">
     <h1>사용법</h1>
-    <p class="lead">설치부터 막힌 포트의 원인 찾기, 포트 닫기와 되돌리기까지 그림을 보며 차례로 익힙니다. 0.1.0 버전을 기준으로 썼습니다.</p>
+    <p class="lead">설치부터 막힌 포트의 원인 찾기, 포트 닫기와 되돌리기까지 그림을 보며 차례로 익힙니다. 0.1.1 버전을 기준으로 썼습니다.</p>
   </div>
 </div>
 
@@ -160,7 +160,7 @@ sudo pfctl -a com.apple/hossam-firewall-keep -F rules</pre>
   <ul>
     <li>주황색 테두리와 번호: 누르거나 볼 곳</li>
     <li>그림 속 앱과 포트: 연습용 예시 값. 내 화면에는 내 컴퓨터의 프로그램 표시</li>
-    <li>찍은 방법: 0.1.0의 실제 화면 코드에 예시 값을 넣어 촬영. 창 제목 줄은 제외</li>
+    <li>찍은 방법: 0.1.1의 실제 화면 코드에 예시 값을 넣어 촬영. 창 제목 줄은 제외</li>
     <li>윈도우라고 적힌 그림: 윈도우용 화면을 맥에서 찍어 글꼴 모양이 조금 다를 수 있음</li>
     <li>휴대폰: 그림을 옆으로 밀어 나머지 부분 보기</li>
   </ul>
@@ -172,7 +172,7 @@ sudo pfctl -a com.apple/hossam-firewall-keep -F rules</pre>
   <figure>
     <div class="shot" tabindex="0" role="group" aria-label="맥의 상태 화면"><picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/manual/tour-dark.webp">
-      <img src="assets/manual/tour.webp" width="1920" height="1360" alt="맥의 상태 화면. 왼쪽 메뉴, 새로 고침, 포트 규칙 읽기, 방화벽 상태 네 줄, 연결을 기다리는 포트 표, 원인 보기 단추, 불편한 점 보내기에 1부터 7까지 번호가 붙어 있습니다.">
+      <img src="assets/manual/tour.webp" width="1920" height="1360" alt="맥의 상태 화면. 왼쪽 메뉴, 새로 고침, 포트 규칙 읽기, 방화벽 상태 네 줄, 연결을 기다리는 포트 표, 원인 보기 단추, 불편한 점 보내기, 도움말에 1부터 8까지 번호가 붙어 있습니다.">
     </picture></div>
     <figcaption>맥의 「상태」 화면</figcaption>
   </figure>
@@ -184,6 +184,7 @@ sudo pfctl -a com.apple/hossam-firewall-keep -F rules</pre>
     <li><strong>연결을 기다리는 포트:</strong> 지금 접속을 받으려고 기다리는 프로그램과 바깥 접속 가능 여부</li>
     <li><strong>원인 보기:</strong> 막힌 포트의 까닭을 「원인 찾기」 화면에서 바로 확인</li>
     <li><strong>불편한 점 보내기:</strong> 고칠 점을 개발자에게 알리는 창</li>
+    <li><strong>도움말:</strong> 이 사용법을 브라우저로 여는 단추. 맥에서는 화면 맨 위 메뉴 막대의 「도움말」, 「사용법」도 같은 기능</li>
   </ol>
   <div class="note">
     <p><strong>포트</strong>는 한 컴퓨터에서 프로그램마다 쓰는 접속 번호입니다. 1부터 65535까지 있습니다.</p>
@@ -722,7 +723,7 @@ sudo pfctl -a com.apple/hossam-firewall-keep -F rules</pre>
   </table></div>
 
   <h3>아직 확인하지 못한 동작</h3>
-  <p>0.1.0은 첫 공개판입니다. 앱 허용·차단과 방화벽 켜기·끄기의 실제 변경, 재부팅 뒤의 규칙, 불편한 점 보내기의 실제 등록은 아직 끝까지 확인하지 못했습니다. 전체 목록은 <a href="https://github.com/leekh4232/hossam-firewall#확인-범위">README의 확인 범위</a>에 있습니다.</p>
+  <p>앱 허용·차단과 방화벽 켜기·끄기의 실제 변경, 재부팅 뒤의 규칙, 불편한 점 보내기의 실제 등록은 아직 끝까지 확인하지 못했습니다. 전체 목록은 <a href="https://github.com/leekh4232/hossam-firewall#확인-범위">README의 확인 범위</a>에 있습니다.</p>
 </section>
 </div>
 </main>
