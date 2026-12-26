@@ -294,7 +294,8 @@ pub fn apps(rules: &Rules, current: i32, skip: impl Fn(&str) -> bool) -> Section
     let (rules, unread) = rules.enabled_with(&shown);
     let mut found: Vec<(u8, App)> = Vec::new();
     for rule in rules {
-        if rule.program.is_empty() || skip(&rule.program) {
+        // `System`은 커널이라 파일이 없고, 허용하거나 차단할 수 없다.
+        if !rule.program.contains('\\') || skip(&rule.program) {
             continue;
         }
         let (rank, limited) = if rule.profiles & current == 0 {
@@ -522,6 +523,7 @@ mod tests {
                 app("d", true, 2, false),
                 app("d", false, 6, false),
                 app("system", true, 2, false),
+                rule("80", "System"),
             ],
             skipped: vec![],
         };
