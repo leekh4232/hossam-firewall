@@ -328,7 +328,7 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 ### 네트워크와 로그인 정보
 
 - 인터넷에는 「불편한 점 보내기」를 쓸 때만 연결함. 연결하는 곳은 `github.com`과 `api.github.com`이며 등록할 저장소는 코드에 고정함
-- 「도움말」은 앱이 연결하지 않고 기본 브라우저에 `https://hfw.hossam.kr/manual.html`만 넘김. 주소는 코드에 고정함
+- 「도움말」은 앱이 연결하지 않고 기본 브라우저에 `https://hossam.kr/apps/hossam-firewall/manual.html`만 넘김. 주소는 코드에 고정함
 - 동작과 문구는 Hossam 앱의 [공통 규격](https://github.com/leekh4232/hossam-repo-sync/blob/main/docs/feedback-spec.md)을 따름
 - 코드는 `feedback/`에 따로 두고 화면만 부름. 방화벽을 다루는 핵심 기능과 명령에는 들어가지 않음
 - 윈도우에서 관리자로 다시 뜬 프로세스는 정해진 변경만 하고 끝나므로 이 기능에 닿지 않음. 맥의 관리자 스크립트도 네트워크를 쓰지 않음
