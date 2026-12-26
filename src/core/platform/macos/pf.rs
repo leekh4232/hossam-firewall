@@ -101,8 +101,9 @@ done
 "$PFCTL" -s info >/dev/null 2>&1 || { echo "pfctl failed"; exit 1; }
 cur=$(state)
 echo "@@state $cur"
+finish() { echo "@@state $(state)"; dump; exit $1; }
 if [ "$op" = set ]; then
-  if [ "$cur" != "$expect" ]; then exit 5; fi
+  if [ "$cur" != "$expect" ]; then finish 5; fi
 else
   want=
   for kind in temp keep boot; do for p in tcp udp; do
@@ -143,7 +144,6 @@ hold() {
     rm -f "$TOKEN"
   fi
 }
-finish() { echo "@@state $(state)"; dump; exit $1; }
 # 폴더를 못 쓰는 것처럼 되돌리기도 막힐 수 있어, 한 갈래가 실패해도 나머지는 되돌린다.
 back() { move "$cur" >/dev/null; hold >/dev/null; finish 1; }
 move "$want" && hold || back
@@ -305,11 +305,9 @@ pub fn set_port(
         return Err(Error::failed("pf_failed", "pfctl 출력을 읽지 못했습니다."));
     };
     let after = states.next();
-    // 5는 아무것도 바꾸지 않은 것이다. 바꾸다 멈췄으면 전에 읽은 값을 믿지 않는다.
-    if out.code != 5 {
-        let pf = after.is_some().then(|| parse_dump(&out.text));
-        remember(pf, last().and_then(|r| r.hidden));
-    }
+    // 바꾸다 멈췄으면 전에 읽은 값을 믿지 않는다.
+    let pf = after.is_some().then(|| parse_dump(&out.text));
+    remember(pf, last().and_then(|r| r.hidden));
     let result = match (out.code, goal) {
         (5, Goal::Restore { expect, .. }) => Err(changed_elsewhere(expect, &before)),
         _ => {
@@ -563,8 +561,10 @@ exit 0
 
         // 다른 포트는 그대로 두고 8080만 되돌린다.
         fake.run(["close", "5000", "tcp", "", ""]);
-        let (code, _) = fake.run(["set", "8080", "", "", "temp/tcp "]);
-        assert_eq!(code, 5, "기록과 다르면 바꾸지 않음");
+        // 기록과 다르면 바꾸지 않고, 화면이 옛 값을 보이지 않게 지금 규칙을 알린다.
+        let (code, states) = fake.run(["set", "8080", "", "", "temp/tcp "]);
+        assert_eq!((code, states.len()), (5, 2));
+        assert_eq!(states[0], states[1]);
         let (code, states) = fake.run(["set", "8080", "", "", "temp/tcp temp/udp "]);
         assert_eq!((code, states[1].as_str()), (0, ""));
         assert!(fake.has("on"), "5000번 규칙이 남아 있음");
