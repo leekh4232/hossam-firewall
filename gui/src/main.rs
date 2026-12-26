@@ -38,6 +38,49 @@ impl Drop for Changing {
     }
 }
 
+/// 바꾸거나 보내는 중이면 창 닫기와 앱 종료를 막는다.
+fn may_quit(app: &AppHandle) -> bool {
+    !CHANGING.load(Ordering::Relaxed) && app.state::<Feedback>().cancel()
+}
+
+/// Dock의 종료와 로그아웃은 창 닫기를 거치지 않는다. tao가 이 요청을 받지 않아 앱 대리자에 답을 넣는다.
+#[cfg(target_os = "macos")]
+mod quit {
+    use std::sync::OnceLock;
+
+    use objc2::ffi::class_addMethod;
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::{class, msg_send, sel};
+    use tauri::AppHandle;
+
+    type Answer = extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> usize;
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+
+    /// 0은 `NSTerminateCancel`, 1은 `NSTerminateNow`
+    extern "C-unwind" fn should_terminate(_: &AnyObject, _: Sel, _: &AnyObject) -> usize {
+        APP.get().is_none_or(super::may_quit).into()
+    }
+
+    pub fn guard(app: AppHandle) {
+        let _ = APP.set(app);
+        // SAFETY: 주 스레드에서 부르고, 넣는 함수의 모양은 형식 글 `Q@:@`와 같다.
+        // 대리자에 같은 함수가 이미 있으면 바꾸지 않는다.
+        unsafe {
+            let app: &AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let delegate: Option<&AnyObject> = msg_send![app, delegate];
+            let Some(delegate) = delegate else { return };
+            let class: *const AnyClass = delegate.class();
+            class_addMethod(
+                class.cast_mut(),
+                sel!(applicationShouldTerminate:),
+                std::mem::transmute::<Answer, Imp>(should_terminate),
+                c"Q@:@".as_ptr(),
+            );
+        }
+    }
+}
+
 /// 화면이 쓰는 값 전부. 한쪽을 못 읽어도 나머지는 보인다.
 #[derive(Serialize)]
 struct View {
@@ -273,11 +316,16 @@ fn main() -> ExitCode {
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event
-                && (CHANGING.load(Ordering::Relaxed) || !window.state::<Feedback>().cancel())
+                && !may_quit(window.app_handle())
             {
                 api.prevent_close();
             }
         });
+    #[cfg(target_os = "macos")]
+    let app = app.setup(|app| {
+        quit::guard(app.handle().clone());
+        Ok(())
+    });
     #[cfg(target_os = "macos")]
     let app = app.menu(menu).on_menu_event(|app, event| {
         if event.id() == MANUAL {

@@ -1311,6 +1311,7 @@ version = "0.1.3"
 dependencies = [
  "hossam-firewall",
  "hossam-firewall-feedback",
+ "objc2",
  "serde",
  "serde_json",
  "tauri",
