@@ -221,7 +221,7 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 
 ### 플랫폼별 읽기와 쓰기
 
-- 맥: `/sbin/pfctl`, `/usr/libexec/ApplicationFirewall/socketfilterfw`를 부름. 연결 대기 포트는 `lsof`의 프로그램용 출력(`-F`)과, 다른 사용자의 것까지 보이는 `netstat -anv`로 읽음. `netstat`의 칸이 아는 모양이 아니면 일부만 읽은 것으로 둠
+- 맥: `/sbin/pfctl`, `/usr/libexec/ApplicationFirewall/socketfilterfw`를 부름. 연결 대기 포트는 `lsof`의 프로그램용 출력(`-F`)으로 읽음. 다른 사용자의 프로그램은 관리자 권한으로 읽었을 때만 보이고, 그 전에는 일부만 읽은 것으로 둠. `netstat`는 임시 서명된 프로그램이 부르면 오류 없이 빈 목록을 내어 쓰지 않음(macOS 27에서 확인)
 - 윈도우: 방화벽은 `INetFwPolicy2`, 연결 대기 포트와 프로그램은 IP Helper API로 읽음. PowerShell과 netsh는 부르지 않음
 
 ### 자동 빌드

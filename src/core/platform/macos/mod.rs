@@ -78,28 +78,20 @@ pub fn apps() -> Result<Section<App>> {
     Ok(alf::apps(&alf::listed()))
 }
 
-/// 다른 사용자의 것까지 읽지 못하면, 포트 규칙을 읽을 때 본 것을 더하고 일부만 읽은 것으로 둔다.
+/// 관리자 권한 없이는 이 사용자의 프로그램만 보인다. `sudo`로 부르면 모두 보인다.
 pub fn listeners() -> Section<Listener> {
-    let all = listeners::read_all();
-    let missing = all.is_none().then_some("needs_admin");
-    let hidden = all.or_else(|| pf::last()?.hidden).unwrap_or_default();
-    Section::new(merge(listeners::read(), hidden), missing)
-}
-
-/// 같은 연결 대기를 두 도구가 주소만 다르게 적기도 한다.
-fn merge(mut found: Vec<Listener>, others: Vec<Listener>) -> Vec<Listener> {
-    for other in others {
-        let known = found.iter().any(|l| {
-            (l.port, l.protocol) == (other.port, other.protocol)
-                && (other.program.is_none()
-                    || (&l.program, l.local_only) == (&other.program, other.local_only))
-        });
-        if !known {
-            found.push(other);
+    let mut found = listeners::read();
+    // SAFETY: 인자가 없고 실패하지 않는 호출이다.
+    let root = unsafe { libc::geteuid() } == 0;
+    let hidden = pf::last().and_then(|r| r.hidden);
+    let missing = (!root && hidden.is_none()).then_some("needs_admin");
+    for listener in hidden.unwrap_or_default() {
+        if !found.contains(&listener) {
+            found.push(listener);
         }
     }
     found.sort_by_key(|l| l.port);
-    found
+    Section::new(found, missing)
 }
 
 pub fn ports(with_pf: bool) -> Result<Ports> {
@@ -404,29 +396,5 @@ mod tests {
             &restore(state(&["temp/tcp"]))
         ));
         assert!(!closes_at_boot(&open, true, &Goal::Do));
-    }
-
-    #[test]
-    fn two_tools_do_not_repeat_the_same_listener() {
-        let listener = |port, address: &str, program: Option<&str>| Listener {
-            port,
-            protocol: Proto::Tcp,
-            address: address.into(),
-            local_only: address == "127.0.0.1",
-            program: program.map(Into::into),
-        };
-        let mine = vec![listener(80, "*", Some("/a"))];
-        let all = vec![
-            listener(80, "192.0.2.1", Some("/a")),
-            listener(80, "*", None),
-            listener(80, "127.0.0.1", Some("/b")),
-            listener(22, "*", None),
-        ];
-        let found = merge(mine, all);
-        let found: Vec<_> = found
-            .iter()
-            .map(|l| (l.port, l.program.as_deref()))
-            .collect();
-        assert_eq!(found, [(22, None), (80, Some("/a")), (80, Some("/b"))]);
     }
 }
