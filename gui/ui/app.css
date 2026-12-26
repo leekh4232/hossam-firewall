@@ -144,6 +144,8 @@ td small{margin-left:4px;color:var(--sub);font-size:12px}
 .change div{display:grid;grid-template-columns:132px 1fr;padding:2px 0}
 .change dt{color:var(--sub)}
 .change dd{margin:0}
+/* 빈칸이 없는 긴 경로도 창 안에서 줄을 바꾼다. */
+.steps li,.change dd,.list li{overflow-wrap:anywhere}
 
 .toast{position:fixed;right:20px;bottom:20px;display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--ok);border-radius:4px;background:var(--ok-bg);box-shadow:0 6px 20px #0003}
 .toast p{margin:0}
