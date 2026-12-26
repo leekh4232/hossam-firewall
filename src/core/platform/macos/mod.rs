@@ -97,9 +97,10 @@ pub fn ports(with_pf: bool) -> Result<Ports> {
 
 fn port_rules(reading: Option<&pf::Reading>) -> Section<PortRule> {
     match reading {
-        Some(pf::Reading { pf, .. }) => {
-            Section::new(pf.rules.clone(), pf.incomplete.then_some("unparsed_rules"))
-        }
+        Some(pf::Reading { pf, .. }) => Section::new(
+            [&pf.rules[..], &pf.reopened].concat(),
+            pf.incomplete.then_some("unparsed_rules"),
+        ),
         None => Section::new(vec![], Some("needs_admin")),
     }
 }

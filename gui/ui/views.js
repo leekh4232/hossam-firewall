@@ -312,7 +312,7 @@ function fixes(s, { port, verdict, checks }) {
       return path && button(`${baseName(path)} 허용`, "app", { ...main, op: "allow", path });
     }
     case "blocked_by_port_rule": {
-      const own = firewall(s).rules.items.some((r) => r.own && r.port === String(port));
+      const own = firewall(s).rules.items.some((r) => r.own && r.blocks && r.port === String(port));
       return own
         ? button(`${port}번 열기`, "port", { ...main, op: "open", port })
         : html`<span class="sub">다른 도구가 닫은 포트라 이 앱에서 풀 수 없습니다.</span>`;
@@ -344,10 +344,10 @@ function closedPorts(s, rules) {
   const rows = mergeProtocols(rules.items).map((r) => [
     r.port,
     PROTOCOLS[r.protocol],
-    r.own ? keepWord(r.keep) : "알 수 없음",
+    r.own ? (r.blocks ? keepWord(r.keep) : mark(["warn", "지금 열림, 재부팅하면 다시 닫힘"])) : "알 수 없음",
     r.own ? "이 앱" : titled(r.source, html`다른 도구 <small>${r.source}</small>`),
     r.own
-      ? button("열기", "port", { op: "open", port: r.port, protocol: r.protocol, keep: r.keep })
+      ? button(r.blocks ? "열기" : "계속 열기", "port", { op: "open", port: r.port, protocol: r.protocol, keep: r.keep })
       : html`<span class="sub">이 앱에서 풀 수 없음</span>`,
   ]);
   return html`${

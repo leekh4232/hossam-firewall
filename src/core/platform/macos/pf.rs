@@ -26,6 +26,7 @@ dump() {
   "$PFCTL" -v -s Anchors 2>/dev/null | while read -r a; do
     echo "@@anchor $a"; "$PFCTL" -a "$a" -s rules 2>/dev/null || echo "@@error"
   done
+  echo "@@boot"; cat "$DIR/keep.conf" 2>/dev/null
 }
 "#;
 
@@ -136,6 +137,8 @@ pub struct Pf {
     /// 읽지 못했으면 `None`
     pub enabled: Option<bool>,
     pub rules: Vec<PortRule>,
+    /// 「계속」으로 닫고 「재부팅까지」만 연 포트. 지금은 막지 않고 재부팅하면 다시 막는다.
+    pub reopened: Vec<PortRule>,
     /// 뜻을 확신하지 못한 규칙이나 읽지 못한 앵커가 있음
     pub incomplete: bool,
 }
@@ -151,6 +154,27 @@ impl Pf {
             .collect();
         sources.dedup();
         sources
+    }
+
+    /// 부팅 때 다시 막을 포트. 이 앱이 지금도 막고 있으면 그 규칙이 재부팅 뒤에도 이어지는 것이다.
+    fn add_boot(&mut self, protocol: Proto, port: String) {
+        let mut closed = false;
+        for rule in &mut self.rules {
+            if rule.own && rule.port == port && rule.protocol == protocol {
+                rule.keep = true;
+                closed = true;
+            }
+        }
+        if !closed {
+            self.reopened.push(PortRule {
+                port,
+                protocol,
+                blocks: false,
+                own: true,
+                source: KEEP_FILES[0].into(),
+                keep: true,
+            });
+        }
     }
 }
 
@@ -284,6 +308,7 @@ fn tokens(state: &State) -> String {
 fn parse_dump(text: &str) -> Pf {
     let mut pf = Pf::default();
     let mut anchor = String::new();
+    let mut boot = false;
     for line in text.lines().map(str::trim) {
         if let Some(rest) = line.strip_prefix("Status: ") {
             pf.enabled = match rest.split_whitespace().next() {
@@ -293,6 +318,12 @@ fn parse_dump(text: &str) -> Pf {
             };
         } else if let Some(name) = line.strip_prefix("@@anchor") {
             anchor = name.trim().into();
+        } else if line == "@@boot" {
+            boot = true;
+        } else if boot {
+            if let Block::Port(protocol, port) = parse_block(line) {
+                pf.add_boot(protocol, port.to_string());
+            }
         } else if line == "@@error" {
             pf.incomplete = true;
         } else if line.starts_with("block") {
@@ -396,6 +427,25 @@ mod tests {
             assert_eq!(parse_block(line), Block::Unknown, "{line}");
         }
         assert_eq!(parse_block("block drop out all"), Block::Unrelated);
+    }
+
+    #[test]
+    fn ports_closed_again_at_boot_are_listed_apart() {
+        let rule = |port| {
+            format!("block drop in quick on ! lo0 proto tcp from any to any port = {port}\n")
+        };
+        let pf = parse_dump(&format!(
+            "@@anchor com.apple/hossam-firewall-temp\n{}@@anchor com.apple/hossam-firewall-keep\n{}@@boot\n{}{}{}",
+            rule(1),
+            rule(2),
+            rule(1),
+            rule(2),
+            rule(3)
+        ));
+        assert!(pf.rules.len() == 2 && pf.rules.iter().all(|r| r.keep));
+        let ports: Vec<_> = pf.reopened.iter().map(|r| r.port.as_str()).collect();
+        assert_eq!(ports, ["3"]);
+        assert!(pf.blocking(3, &[Proto::Tcp]).is_empty());
     }
 
     /// 가짜 pfctl로 앵커 바꾸기 스크립트를 돌린다. 실제 pf는 부르지 않는다.

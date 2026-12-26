@@ -260,6 +260,16 @@ test("불편한 점 보내기는 단계마다 할 수 있는 것만 보인다", 
   for (const act of ["feedback-page", "feedback-again", "feedback-clear", "feedback-back"]) assert.ok(enabled(again, act), act);
 });
 
+test("맥: 재부팅까지만 연 포트는 다시 닫힌다고 알린다", () => {
+  const s = example("macos", { page: "ports" });
+  const { Ok } = s.view.firewall;
+  Ok.pf_read_at = "2026-12-22T10:15:00+09:00";
+  Ok.rules = section([{ port: "8080", protocol: "tcp", blocks: false, own: true, source: "예시", keep: true }]);
+  const text = clean(views.root(s));
+  assert.match(text, /지금 열림, 재부팅하면 다시 닫힘/);
+  assert.match(text, /data-keep="true"[^>]*>계속 열기</);
+});
+
 test("왼쪽 메뉴는 단추다", () => {
   const text = clean(views.root(example("windows", { page: "ports" })));
   for (const page of PAGES) assert.match(text, new RegExp(`<button type="button" id="side-${page}" data-do="go" data-page="${page}"`));
