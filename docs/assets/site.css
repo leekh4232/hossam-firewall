@@ -36,6 +36,7 @@ img { display: block; width: 100%; height: auto; }
 .nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; padding-block: 14px; }
 .nav a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: inherit; text-decoration: none; }
 .nav nav { display: flex; gap: 24px; }
+.get span a { color: inherit; }
 .nav nav a:hover { text-decoration: underline; }
 .brand { font-weight: 700; }
 .brand img { width: 32px; border-radius: 7px; box-shadow: 0 0 0 1px #ffffff66; }
@@ -89,6 +90,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 4px 24px; }
   .flip > div { order: 0; }
   .list dl > div { grid-template-columns: minmax(0, 1fr); }
   .nav nav { gap: 18px; }
+  .nav nav a { white-space: nowrap; }
   .top .btn, .files .btn { width: 100%; }
   .caution, .os > div { padding: 20px; }
   /* 줄이면 글자를 읽을 수 없어 크기를 지키고 옆으로 밀어 본다. */

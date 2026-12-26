@@ -1,0 +1,54 @@
+/* 사용법 페이지에만 쓰는 모양. 색과 글꼴, .shot은 site.css를 따른다. */
+html { scroll-padding-top: 16px; }
+.manual-top { padding-block: clamp(20px, 3vw, 36px) clamp(32px, 4vw, 48px); }
+.top.flat { background: var(--field); }
+.manual { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: clamp(28px, 4vw, 56px); align-items: start; padding-block: 40px 72px; }
+.toc { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; font-size: 15px; line-height: 1.5; }
+.toc strong { display: block; margin-bottom: 8px; }
+.toc ol { margin: 0; padding: 0; list-style: none; }
+.toc ol ol { padding-left: 14px; }
+.toc a { display: block; padding: 5px 0; color: var(--sub); text-decoration: none; }
+.toc > ol > li > a { color: var(--ink); font-weight: 700; }
+.toc a:hover { color: var(--link); text-decoration: underline; }
+
+.body > section + section { margin-top: clamp(48px, 6vw, 72px); padding-top: clamp(32px, 4vw, 48px); border-top: 1px solid var(--line); }
+.body h2 { font-size: clamp(1.5rem, 2.6vw, 2rem); }
+.body h3 { margin-top: 44px; font-size: 1.3rem; line-height: 1.4; }
+.body h4 { margin: 28px 0 0; font-size: 1.05rem; }
+.body p, .body ul, .body ol, .body .table { margin-top: 14px; }
+.body :is(ul, ol) { padding-left: 1.4em; }
+.body li + li { margin-top: 6px; }
+.steps > li { padding-left: 4px; }
+.steps > li + li { margin-top: 26px; }
+.steps > li::marker { font-weight: 700; }
+.body li p { margin-top: 8px; }
+
+.body figure { margin-top: 14px; }
+.body figure.dialog { max-width: 520px; }
+.body figcaption { margin-top: 8px; color: var(--sub); font-size: 15px; line-height: 1.6; }
+.keys { font-size: 16px; }
+
+.note { margin-top: 18px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--tint); }
+.note.warn { border-color: var(--warn); background: var(--warn-bg); }
+.body .note > :first-child { margin-top: 0; }
+.goal { margin-top: 14px; border-top: 1px solid var(--line); }
+.goal div { display: grid; grid-template-columns: 6em 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+
+/* 명령이 줄 끝에서 꺾이면 따라 쓰다 틀리므로 옆으로 밀어 본다. */
+.body pre { overflow-x: auto; white-space: pre; }
+.table { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.6; }
+th, td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+kbd { padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--tint); font: inherit; font-size: .9em; white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .manual { grid-template-columns: minmax(0, 1fr); padding-top: 28px; }
+  .toc { position: static; max-height: none; padding: 18px 20px; border: 1px solid var(--line); border-radius: 8px; }
+  .toc a { padding: 8px 0; }
+}
+@media (max-width: 760px) {
+  .steps { padding-left: 1.2em; }
+  .steps figure { margin-left: calc(-1.2em - 4px); }
+  /* 대화상자는 오른쪽 아래 단추까지 한눈에 보이게 너비에 맞춘다. */
+  .body figure.dialog img { width: 100%; }
+}
