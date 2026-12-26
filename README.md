@@ -2,7 +2,7 @@
 
 접속이 안 되는 포트를 무엇이 막는지 찾고, macOS와 Windows의 방화벽을 한 화면에서 보고 관리하는 앱
 
-**[소개 페이지](https://hfw.hossam.kr/) · [사용법](https://hfw.hossam.kr/manual.html) · [내려받기](https://github.com/leekh4232/hossam-firewall/releases/latest)**
+**[소개 페이지](https://hossam.kr/apps/hossam-firewall/) · [사용법](https://hossam.kr/apps/hossam-firewall/manual.html) · [내려받기](https://github.com/leekh4232/hossam-firewall/releases/latest)**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/find-dark.webp">
@@ -84,7 +84,7 @@ xattr -d -r com.apple.quarantine "/Applications/Hossam Firewall.app"
 
 ### 도움말
 
-누르면 [그림으로 따라 하는 사용법](https://hfw.hossam.kr/manual.html)이 기본 브라우저에서 열림
+누르면 [그림으로 따라 하는 사용법](https://hossam.kr/apps/hossam-firewall/manual.html)이 기본 브라우저에서 열림
 
 - 맥: 화면 맨 위 메뉴 막대의 「도움말」, 「사용법」 또는 앱 왼쪽 메뉴 맨 아래의 「도움말」
 - 윈도우: 앱 왼쪽 메뉴 맨 아래의 「도움말」
@@ -205,7 +205,7 @@ GitHub Actions의 Build 실행마다 맥 Apple Silicon, 맥 Intel, 윈도우용 
 
 ## 문서
 
-- [사용법](https://hfw.hossam.kr/manual.html): 그림을 보며 따라 하는 설치, 실습, 기능별 설명
+- [사용법](https://hossam.kr/apps/hossam-firewall/manual.html): 그림을 보며 따라 하는 설치, 실습, 기능별 설명
 - [설계](docs/DESIGN.md)
 - [화면 시안](docs/mockup/gui.html): 예시 값만 사용
 - [이전 터미널 메뉴 시안](docs/mockup/index.html): 기록용
