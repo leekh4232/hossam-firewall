@@ -10,6 +10,15 @@ mod windows;
 #[cfg(windows)]
 pub use windows::*;
 
+/// 윈도우의 순수한 계산은 맥에서도 시험한다.
+#[cfg(all(test, not(windows)))]
+#[allow(dead_code)]
+#[path = "windows"]
+mod windows_rules {
+    mod codes;
+    mod rules;
+}
+
 use super::model::{Change, State, Via};
 use super::protect::Item;
 

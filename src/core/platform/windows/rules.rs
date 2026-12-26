@@ -1,12 +1,15 @@
 //! 방화벽 규칙이 어떤 접속에 맞는지 가리는 계산. 방화벽을 부르지 않는다.
 
-use crate::core::model::{Proto, RuleId, Unread};
+use crate::core::model::{App, AppState, Proto, RuleId, Section, Unread, app_name};
 
 pub const TCP: i32 = 6;
 pub const UDP: i32 = 17;
 pub const ANY: i32 = 256;
 
-/// 이 앱이 넣는 규칙 이름의 앞부분. 뒤에 기록 번호와 프로토콜이 붙는다.
+/// 모든 프로필(`NET_FW_PROFILE2_ALL`)
+pub const ALL_PROFILES: i32 = i32::MAX;
+
+/// 이 앱이 넣는 규칙 이름의 앞부분. 뒤에 기록 번호, 넣은 때, 프로토콜이 붙는다.
 pub const PREFIX: &str = "hossam-firewall-";
 /// 재부팅까지만 둘 규칙. 이름이 곧 기록이라 부팅 때 이 이름만 보고 지운다.
 const TEMPORARY: &str = "hossam-firewall-temp-";
@@ -52,6 +55,12 @@ pub struct Rule {
     pub conditional: bool,
     /// 못 읽은 속성. 그 속성의 값은 가장 넓게 잡아 둔 것이다.
     pub unread: Vec<Unread>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Target<'a> {
+    Port(u16),
+    Program(&'a str),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -100,6 +109,18 @@ impl Rule {
 
     pub fn is_block_in(&self, ids: &[RuleId]) -> bool {
         self.allow == Some(false) && self.unread.is_empty() && ids.contains(&self.id())
+    }
+
+    /// 이 앱이 연 것을 닫아도 그 포트나 프로그램으로 들어오게 할 수 있는 허용 규칙인지.
+    /// 어느 프로필에서든, 일부 접속만 받게 하는 것이라도 센다.
+    pub fn may_let_in(&self, target: Target, protocol: i32) -> bool {
+        let open = match target {
+            Target::Port(port) => self.matches(port, protocol, None, ALL_PROFILES) != Match::No,
+            Target::Program(program) => {
+                self.may_be_for(program) || (self.program.is_empty() && self.proto().is_some())
+            }
+        };
+        self.enabled && !self.own() && self.may_be(true) && open
     }
 
     pub fn all_ports(&self) -> bool {
@@ -200,7 +221,8 @@ impl Own {
 
 /// 규칙 하나를 더할 때의 값
 pub struct Wish {
-    pub record: u64,
+    /// 이름에 넣는 값. 기록 번호만으로는 다른 사용자의 규칙과 이름이 겹칠 수 있다.
+    pub tag: String,
     pub keep: bool,
     pub allow: bool,
     pub protocols: Vec<i32>,
@@ -240,13 +262,64 @@ pub fn wanted(own: &[Own], wish: &Wish, enough: impl Fn(i32) -> bool) -> Vec<Own
             _ => "",
         };
         rules.push(Own {
-            name: format!("{prefix}{}{suffix}", wish.record),
+            name: format!("{prefix}{}{suffix}", wish.tag),
             allow: wish.allow,
             protocol,
             profiles: wish.profiles,
         });
     }
     rules
+}
+
+/// 규칙에 적힌 앱과 그 상태. 지금 네트워크(`current`)에 조건 없이 맞는 규칙을 앞세운다.
+/// 그런 규칙이 없으면 조건이 붙은 것, 다른 프로필의 것 순으로 쓰고 그렇다고 적는다.
+pub fn apps(rules: &Rules, current: i32, skip: impl Fn(&str) -> bool) -> Section<App> {
+    let shown = ["direction", "enabled", "action", "program"];
+    let (rules, unread) = rules.enabled_with(&shown);
+    let mut found: Vec<(u8, App)> = Vec::new();
+    for rule in rules {
+        if rule.program.is_empty() || skip(&rule.program) {
+            continue;
+        }
+        let (rank, limited) = if rule.profiles & current == 0 {
+            (2, Some("other_profile"))
+        } else if rule.conditional {
+            (1, Some("conditional"))
+        } else {
+            (0, None)
+        };
+        let state = if rule.allow == Some(true) {
+            AppState::Allowed
+        } else {
+            AppState::Blocked
+        };
+        let same = |(_, a): &&mut (u8, App)| {
+            let path = a.path.as_deref();
+            path.is_some_and(|p| p.eq_ignore_ascii_case(&rule.program))
+        };
+        match found.iter_mut().find(same) {
+            Some((best, app)) => {
+                // 같은 자리에서는 차단 규칙이 허용 규칙보다 우선한다.
+                if rank < *best || (rank == *best && state == AppState::Blocked) {
+                    *best = rank;
+                    app.state = state;
+                    app.limited = limited;
+                }
+            }
+            None => {
+                let app = App {
+                    name: app_name(&rule.program).into(),
+                    path: Some(rule.program.clone()),
+                    state,
+                    limited,
+                };
+                found.push((rank, app));
+            }
+        }
+    }
+    let mut apps: Vec<App> = found.into_iter().map(|(_, app)| app).collect();
+    apps.sort_by(|a, b| a.name.cmp(&b.name));
+    Section::with_unread(apps, unread)
 }
 
 #[cfg(test)]
@@ -323,7 +396,7 @@ mod tests {
     #[test]
     fn closing_removes_own_allow_before_adding_a_block() {
         let wish = |allow| Wish {
-            record: 7,
+            tag: "7".into(),
             keep: true,
             allow,
             protocols: vec![TCP],
@@ -340,7 +413,7 @@ mod tests {
     #[test]
     fn temporary_rules_are_named_for_the_boot_task() {
         let wish = |allow, keep| Wish {
-            record: 9,
+            tag: "9".into(),
             keep,
             allow,
             protocols: vec![TCP],
@@ -357,5 +430,78 @@ mod tests {
         assert_eq!(closed[0], kept[0]);
         assert!(closed.len() == 2 && !closed[1].allow && closed[1].temporary());
         assert_eq!(wanted(&closed, &wish(true, false), |_| true), kept);
+    }
+
+    #[test]
+    fn any_other_allow_rule_may_keep_it_open() {
+        let server = "C:\\Example\\Server.exe";
+        let allow = |ports: &str, program: &str| Rule {
+            allow: Some(true),
+            ..rule(ports, program)
+        };
+        let port = |r: &Rule| r.may_let_in(Target::Port(8080), TCP);
+        // 프로그램 단위 허용, 다른 프로필의 허용, 조건이 붙은 허용
+        assert!(port(&allow("", server)));
+        assert!(port(&Rule {
+            profiles: 4,
+            ..allow("8080", "")
+        }));
+        assert!(port(&Rule {
+            conditional: true,
+            ..allow("8080", "")
+        }));
+        assert!(!port(&allow("80", "")));
+        assert!(!port(&rule("8080", "")));
+        assert!(!port(&Rule {
+            enabled: false,
+            ..allow("8080", "")
+        }));
+        assert!(!port(&Rule {
+            name: format!("{PREFIX}1"),
+            ..allow("8080", "")
+        }));
+
+        let program = |r: &Rule| r.may_let_in(Target::Program(server), ANY);
+        assert!(program(&allow("8080", "")));
+        assert!(program(&allow("", "c:\\example\\server.exe")));
+        assert!(!program(&allow("", "C:\\Example\\Other.exe")));
+        assert!(!program(&Rule {
+            protocol: 1,
+            ..allow("", "")
+        }));
+    }
+
+    #[test]
+    fn apps_show_the_rule_for_this_network_first() {
+        let app = |name: &str, allow, profiles, conditional| Rule {
+            allow: Some(allow),
+            profiles,
+            conditional,
+            ..rule("", &format!("C:\\Example\\{name}.exe"))
+        };
+        let rules = Rules {
+            list: vec![
+                app("a", false, 4, false),
+                app("a", true, 2, false),
+                app("b", false, 4, false),
+                app("c", true, 2, true),
+                app("c", false, 2, true),
+                app("d", true, 2, false),
+                app("d", false, 6, false),
+                app("system", true, 2, false),
+            ],
+            skipped: vec![],
+        };
+        let apps = apps(&rules, 2, |p| p.contains("system")).items;
+        let found: Vec<_> = apps.iter().map(|a| (a.state, a.limited)).collect();
+        assert_eq!(
+            found,
+            [
+                (AppState::Allowed, None),
+                (AppState::Blocked, Some("other_profile")),
+                (AppState::Blocked, Some("conditional")),
+                (AppState::Blocked, None),
+            ]
+        );
     }
 }

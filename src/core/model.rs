@@ -230,6 +230,9 @@ pub struct App {
     pub name: String,
     pub path: Option<String>,
     pub state: AppState,
+    /// 지금 네트워크의 모든 접속에 맞는 규칙이 아님. `conditional`이나 `other_profile`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limited: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
@@ -489,7 +492,8 @@ pub fn app_name(path: &str) -> &str {
 /// 견줄 때 쓰는 경로 조각. 방화벽은 같은 경로를 소문자로(윈도우), 한글을 자모로 나눠(맥) 내기도 한다.
 fn path_parts(path: &str) -> Vec<String> {
     let text: String = path.nfc().flat_map(char::to_lowercase).collect();
-    text.trim_start_matches(r"\\?\")
+    text.trim_start_matches(r"\\?\unc")
+        .trim_start_matches(r"\\?\")
         .split(['/', '\\'])
         .filter(|part| !part.is_empty())
         .map(Into::into)
@@ -598,6 +602,7 @@ mod tests {
         let app = "C:\\Program Files\\Example\\Remote.exe";
         assert!(same_path(app, "c:\\program files\\example\\remote.exe"));
         assert!(same_path(app, &format!(r"\\?\{app}")));
+        assert!(same_path(r"\\?\UNC\nas\a.exe", r"\\nas\a.exe"));
         assert!(inside(app, "c:\\program files\\example"));
         assert!(!inside(app, "c:\\program files\\exam"));
         // 「원격」을 자모로 나눈 글

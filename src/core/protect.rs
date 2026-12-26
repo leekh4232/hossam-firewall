@@ -197,7 +197,10 @@ pub fn hits(change: &Change, undo: bool, found: &[Item]) -> Result<Vec<Hit>> {
         )
         .next("사람이 Hossam Firewall 앱의 보호 목록 화면에서 다시 등록해야 합니다."));
     }
-    let seen = platform::listeners();
+    let mut seen = platform::listeners();
+    for listener in &mut seen.items {
+        listener.program = listener.program.as_deref().map(real);
+    }
     let cuts = cuts(&list.protected, change, &seen);
     Ok(list
         .protected
@@ -246,8 +249,15 @@ fn cuts(items: &[Item], change: &Change, seen: &Section<Listener>) -> Vec<Cut> {
 /// 링크를 풀고 대소문자와 자모를 디스크에 적힌 대로 맞춘 경로. 없는 파일이면 받은 그대로임
 pub fn real(path: &str) -> String {
     let full = fs::canonicalize(path).ok();
-    full.and_then(|full| full.into_os_string().into_string().ok())
-        .unwrap_or_else(|| path.into())
+    let full = full.and_then(|full| full.into_os_string().into_string().ok());
+    // 윈도우는 앞에 `\\?\`를 붙여 내는데 방화벽 규칙에는 없다.
+    match full
+        .as_deref()
+        .map(|p| p.strip_prefix(r"\\?\").unwrap_or(p))
+    {
+        Some(full) if !full.starts_with(r"UNC\") => full.into(),
+        _ => path.into(),
+    }
 }
 
 fn real_item(item: &Item) -> Item {
@@ -294,6 +304,21 @@ pub fn guard(
     let hits = hits(change, undo, found)?;
     check_typed(&hits, via, typed)?;
     Ok(hits.into_iter().map(|hit| hit.item).collect())
+}
+
+/// 윈도우의 관리자 쪽에서 다시 하는 검사. 사람에게 보이지 않은 대상이 막히면 입력값과 관계없이 멈춘다.
+pub fn guard_again(
+    change: &Change,
+    undo: bool,
+    via: Via,
+    typed: Option<&str>,
+    shown: &[Item],
+) -> Result<()> {
+    let hits = hits(change, undo, shown)?;
+    match hits.iter().find(|hit| !shown.contains(&hit.item)) {
+        Some(hit) => Err(found_error(&hit.item)),
+        None => check_typed(&hits, via, typed),
+    }
 }
 
 fn check_typed(hits: &[Hit], via: Via, typed: Option<&str>) -> Result<()> {
@@ -542,6 +567,6 @@ mod tests {
         assert_eq!(code(Via::Gui, Some("7000")), Ok(()));
         assert_eq!(code(Via::Gui, None), Err("protected_confirm"));
         assert_eq!(code(Via::Command, Some("7000")), Err("protected_target"));
-        assert_eq!(check_typed(&[], Via::Command, None).is_ok(), true);
+        assert!(check_typed(&[], Via::Command, None).is_ok());
     }
 }

@@ -1,5 +1,6 @@
 //! 방화벽 API(`INetFwPolicy2`)
 
+use chrono::Local;
 use windows::Win32::NetworkManagement::WindowsFirewall::*;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IDispatch,
@@ -8,7 +9,7 @@ use windows::Win32::System::Ole::IEnumVARIANT;
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{BSTR, IUnknown, Interface};
 
-use super::rules::{ANY, Own, Rule, Rules, TCP, UDP, tidy_ports};
+use super::rules::{ALL_PROFILES, ANY, Own, Rule, Rules, TCP, UDP, tidy_ports};
 use crate::core::error::{Error, Result};
 use crate::core::model::{Profile, RuleId, Unread};
 
@@ -29,8 +30,6 @@ pub fn mask(profile: Profile) -> i32 {
         Profile::Public => NET_FW_PROFILE2_PUBLIC.0,
     }
 }
-
-pub const ALL_PROFILES: i32 = NET_FW_PROFILE2_ALL.0;
 
 impl Firewall {
     pub fn open() -> Result<Self> {
@@ -171,8 +170,36 @@ impl Firewall {
         Ok(())
     }
 
-    /// 이 앱이 넣은 규칙만 지운다. 이름의 앞부분은 부르는 쪽이 확인한다.
-    pub fn remove(&self, name: &str) -> Result<()> {
+    /// 이 앱이 넣은 규칙 하나를 지운다. API는 이름으로만 지워, 이름이 같은 다른 규칙이 있으면 이름부터 바꾼다.
+    pub fn remove(&self, own: &Own, port: Option<u16>, program: Option<&str>) -> Result<()> {
+        let named: Vec<Found> = self.inbound()?.0;
+        let named: Vec<Found> = named
+            .into_iter()
+            .filter(|(rule, _)| rule.name == own.name)
+            .collect();
+        let same = |rule: &Rule| {
+            rule.as_own().as_ref() == Some(own)
+                && port.is_none_or(|port| rule.ports == port.to_string())
+                && rule
+                    .program
+                    .eq_ignore_ascii_case(program.unwrap_or_default())
+        };
+        let Some((_, com)) = named.iter().find(|(rule, _)| same(rule)) else {
+            return Err(Error::failed(
+                "unreadable_state",
+                "지울 규칙을 찾지 못했습니다.",
+            ));
+        };
+        if named.len() == 1 {
+            return self.remove_named(&own.name);
+        }
+        let name = format!("{}-{:x}", own.name, Local::now().timestamp_micros());
+        unsafe { com.SetName(&BSTR::from(&name)) }?;
+        self.remove_named(&name)
+    }
+
+    /// 이름의 앞부분은 부르는 쪽이 확인한다.
+    pub fn remove_named(&self, name: &str) -> Result<()> {
         Ok(unsafe { self.0.Rules()?.Remove(&BSTR::from(name)) }?)
     }
 }

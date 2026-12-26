@@ -4,6 +4,7 @@ use std::ffi::c_void;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -20,10 +21,15 @@ use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 use windows::core::{PCWSTR, w};
 
 use super::super::Set;
-use crate::core::error::{Error, Kind, Result};
+use super::codes;
+use crate::core::error::{Error, Result};
 use crate::core::protect;
 
 const AUTH_TIMEOUT: Duration = Duration::from_secs(60);
+/// 60초가 끝날 무렵 승인하면 창이 닫히고 다시 뜰 때까지 조금 더 걸린다.
+const MARGIN: Duration = Duration::from_secs(5);
+/// 승인된 뒤의 작업은 도중에 끊지 않는다. 이만큼 지나도 끝나지 않으면 결과를 모르는 것으로 둔다.
+const WORK_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// 관리자(BA)와 시스템(SY)만 쓰고 일반 사용자(BU)는 읽기만 한다. 상속은 받지 않는다.
 const ADMIN_ONLY: PCWSTR = w!("O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)");
@@ -36,7 +42,7 @@ pub enum Task {
 
 #[derive(Serialize, Deserialize)]
 struct Order {
-    /// 이 시각(유닉스 초)이 지나 승인되면 하지 않는다. 부른 쪽은 이미 실패로 적었다.
+    /// 이 시각(유닉스 초)이 지나 승인되면 하지 않는다. 부른 쪽은 곧 실패로 적는다.
     deadline: u64,
     task: Task,
 }
@@ -55,31 +61,37 @@ pub fn run(task: Task) -> Result<()> {
     // 따옴표나 특수 문자가 명령줄에서 다르게 읽히지 않도록 16진수로 넘긴다.
     let hex: String = order.iter().map(|b| format!("{b:02x}")).collect();
     let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || sender.send(launch(&hex)));
-    let code = receiver
-        .recv_timeout(AUTH_TIMEOUT)
-        .map_err(|_| Error::auth("60초 안에 관리자 승인을 받지 못했습니다."))??;
+    thread::spawn(move || {
+        // 승인되면 `None`을 먼저 보내고, 끝나면 종료 코드를 보낸다.
+        let code = launch(&hex, || {
+            let _ = sender.send(Ok(None));
+        });
+        sender.send(code.map(Some))
+    });
+    let late = |_| Error::auth("60초 안에 관리자 승인을 받지 못했습니다.");
+    let mut code = receiver
+        .recv_timeout(AUTH_TIMEOUT + MARGIN)
+        .map_err(late)??;
+    if code.is_none() {
+        let unknown = |_| Error::unknown_result();
+        code = receiver.recv_timeout(WORK_TIMEOUT).map_err(unknown)??;
+    }
     match code {
-        0 => Ok(()),
-        3 => Err(Error::new(
-            Kind::Protected,
-            "protected_target",
-            "관리자 쪽 검사에서 보호 대상이라 거절했습니다.",
-        )),
-        4 => Err(Error::auth("승인이 늦어 바꾸지 않았습니다.")),
-        5 => Err(Error::new(
-            Kind::Changed,
-            "changed_elsewhere",
-            "승인을 기다리는 사이 다른 곳에서 바뀌었습니다. 아무것도 바꾸지 않았습니다.",
-        )),
-        code => Err(Error::failed(
-            "admin_failed",
-            format!("관리자 쪽 작업이 실패했습니다(코드 {code})."),
+        Some(0) => Ok(()),
+        code => Err(codes::to_error(
+            code.unwrap_or(1),
+            &protect::load()?.protected,
         )),
     }
 }
 
-fn launch(hex: &str) -> Result<u32> {
+/// 다시 뜬 쪽이 부른 쪽에 까닭을 알리는 종료 코드
+pub fn exit_code(error: &Error) -> ExitCode {
+    let protected = protect::load().map_or_else(|_| vec![], |list| list.protected);
+    codes::to_code(error, &protected).into()
+}
+
+fn launch(hex: &str, approved: impl FnOnce()) -> Result<u32> {
     let program = wide(std::env::current_exe()?.as_os_str());
     let arguments = wide(format!("{} {hex}", super::ELEVATED).as_ref());
     let mut info = SHELLEXECUTEINFOW {
@@ -101,6 +113,7 @@ fn launch(hex: &str) -> Result<u32> {
                 Error::auth(format!("관리자 승인 창을 띄우지 못했습니다: {e}"))
             });
         }
+        approved();
         let mut code = 1;
         WaitForSingleObject(info.hProcess, INFINITE);
         let read = GetExitCodeProcess(info.hProcess, &mut code);
@@ -124,7 +137,8 @@ pub fn elevated(hex: &str) -> Result<()> {
     }
     match order.task {
         Task::Set(set) => {
-            protect::guard(&set.change, set.undo, set.via, set.typed.as_deref())?;
+            let typed = set.typed.as_deref();
+            protect::guard_again(&set.change, set.undo, set.via, typed, &set.shown)?;
             super::set_as_admin(&set)
         }
         Task::SaveProtected(text) => {

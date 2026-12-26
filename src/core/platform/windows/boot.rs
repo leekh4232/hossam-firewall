@@ -85,7 +85,7 @@ fn remove_temporary() -> Result<()> {
     let firewall = Firewall::open()?;
     let rules = firewall.rules()?;
     for rule in rules.list.iter().filter(|r| rules::temporary(&r.name)) {
-        firewall.remove(&rule.name)?;
+        firewall.remove_named(&rule.name)?;
     }
     // 작업을 남기고 다음 부팅 때 다시 본다.
     if hides_names(&rules) {

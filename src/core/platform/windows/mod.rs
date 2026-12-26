@@ -1,5 +1,6 @@
 mod admin;
 mod boot;
+mod codes;
 mod firewall;
 mod net;
 mod rules;
@@ -13,12 +14,13 @@ use serde::Serialize;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 
 use super::Set;
+use crate::core::Goal;
 use crate::core::error::{Error, Kind, Result};
 use crate::core::model::*;
 use crate::core::protect::Item;
 use admin::Task;
-use firewall::{ALL_PROFILES, Firewall, mask};
-use rules::{ANY, Match, Own, Rule, Rules, TCP, UDP, Wish};
+use firewall::{Firewall, mask};
+use rules::{ALL_PROFILES, ANY, Match, Own, Rule, Rules, TCP, Target, UDP, Wish};
 
 pub use admin::{only_admin_writes, shared_dir};
 
@@ -39,7 +41,7 @@ pub fn run_hidden() -> Option<ExitCode> {
         [CLEAN] => boot::clean(),
         _ => return None,
     };
-    Some(done.map_or_else(|e| ExitCode::from(e.kind as u8), |()| ExitCode::SUCCESS))
+    Some(done.map_or_else(|e| admin::exit_code(&e), |()| ExitCode::SUCCESS))
 }
 
 const PROFILES: [Profile; 3] = [Profile::Domain, Profile::Private, Profile::Public];
@@ -128,19 +130,16 @@ fn protocol_number(protocol: Proto) -> i32 {
     }
 }
 
-pub fn diagnose(port: u16, _with_pf: bool) -> Result<Diagnosis> {
+pub fn diagnose(port: u16, protocol: Option<Proto>, _with_pf: bool) -> Result<Diagnosis> {
     let firewall = Firewall::open()?;
     let all = listeners();
-    let here: Vec<_> = all.items.iter().filter(|l| l.port == port).collect();
+    let here = all.on(port, protocol);
     let complete = all.state == CheckState::Ok;
     let rules = firewall.rules()?;
-    Ok(checks(
-        port,
-        &here,
-        complete,
-        &Active::read(&firewall)?,
-        &rules,
-    ))
+    let active = Active::read(&firewall)?;
+    Ok(Diagnosis::worst(&here, |here| {
+        checks(port, here, complete, &active, &rules)
+    }))
 }
 
 /// 지금 네트워크에 켜져 있는 프로필을 합친 값
@@ -249,40 +248,9 @@ fn checks(
 }
 
 pub fn apps() -> Result<Section<App>> {
-    Ok(app_rules(&Firewall::open()?.rules()?))
-}
-
-fn app_rules(rules: &Rules) -> Section<App> {
-    let mut apps: Vec<App> = Vec::new();
-    let shown = ["direction", "enabled", "action", "program"];
-    let (rules, unread) = rules.enabled_with(&shown);
-    for rule in rules {
-        if rule.program.is_empty() || is_system_path(&rule.program) {
-            continue;
-        }
-        // 차단 규칙이 허용 규칙보다 우선한다.
-        let state = if rule.allow == Some(true) {
-            AppState::Allowed
-        } else {
-            AppState::Blocked
-        };
-        let same = |a: &&mut App| {
-            a.path
-                .as_deref()
-                .is_some_and(|p| p.eq_ignore_ascii_case(&rule.program))
-        };
-        match apps.iter_mut().find(same) {
-            Some(app) if state == AppState::Blocked => app.state = state,
-            Some(_) => {}
-            None => apps.push(App {
-                name: app_name(&rule.program).into(),
-                path: Some(rule.program.clone()),
-                state,
-            }),
-        }
-    }
-    apps.sort_by(|a, b| a.name.cmp(&b.name));
-    Section::with_unread(apps, unread)
+    let firewall = Firewall::open()?;
+    let current = firewall.current()?;
+    Ok(rules::apps(&firewall.rules()?, current, is_system_path))
 }
 
 /// 화면에 보일 값. `step`은 다음 단계로 넘어갈 때마다 부른다.
@@ -304,11 +272,11 @@ pub fn overview(step: &dyn Fn()) -> Result<Overview<Status>> {
         pf_read_at: None,
         waiting: Section::new(rows, listeners.reason),
         rules: port_rules(&rules),
-        apps: app_rules(&rules),
+        apps: rules::apps(&rules, firewall.current()?, is_system_path),
     })
 }
 
-pub fn installs(_change: &Change, _keep: bool) -> Vec<&'static str> {
+pub fn installs(_change: &Change, _keep: bool, _goal: &Goal) -> Vec<&'static str> {
     vec![]
 }
 
@@ -342,7 +310,7 @@ pub fn cut_by_firewall_on(
         Item::App { path, .. } => {
             let mut used = listeners
                 .iter()
-                .filter(|l| l.program.as_deref() == Some(path))
+                .filter(|l| l.program.as_deref().is_some_and(|p| same_path(p, path)))
                 .peekable();
             used.peek().is_none()
                 || used.any(|l| !open(l.port, protocol_number(l.protocol), Some(path)))
@@ -476,27 +444,28 @@ pub fn wanted(change: &Change, keep: bool, record: u64) -> Result<State> {
     let firewall = Firewall::open()?;
     let current = firewall.current()?;
     let rules = complete(firewall.rules()?)?;
-    let others = |allow: bool, protocol: i32| {
-        rules.iter().filter(move |r| {
-            r.enabled
-                && !r.own()
-                && r.may_be(allow)
-                && r.profiles & current != 0
-                && match change {
-                    Change::PortOpen { port, .. } | Change::PortClose { port, .. } => {
-                        r.program.is_empty()
-                            && r.matches(*port, protocol, None, current) != Match::No
-                    }
-                    Change::AppAllow { path } | Change::AppBlock { path } => r.may_be_for(path),
-                    _ => false,
+    let target = match change {
+        Change::PortOpen { port, .. } | Change::PortClose { port, .. } => Target::Port(*port),
+        Change::AppAllow { path } | Change::AppBlock { path } => Target::Program(path),
+        _ => return Err(Error::usage("잘못된 요청입니다.")),
+    };
+    let blocks = |r: &&Rule, protocol: i32| {
+        r.enabled
+            && !r.own()
+            && r.may_be(false)
+            && r.profiles & current != 0
+            && match target {
+                Target::Port(port) => {
+                    r.program.is_empty() && r.matches(port, protocol, None, current) != Match::No
                 }
-        })
+                Target::Program(path) => r.may_be_for(path),
+            }
     };
     if allow {
         // 차단 규칙이 우선하므로 허용 규칙을 더해도 열리지 않는다.
         let blocking: Vec<RuleId> = protocols
             .iter()
-            .flat_map(|p| others(false, *p))
+            .flat_map(|p| rules.iter().filter(move |r| blocks(r, *p)))
             .map(Rule::id)
             .collect();
         if !blocking.is_empty() {
@@ -518,8 +487,13 @@ pub fn wanted(change: &Change, keep: bool, record: u64) -> Result<State> {
         )
         .next("「계속」(--keep)으로 열거나, 닫은 기록을 되돌리세요."));
     }
+    // 이 앱의 허용 규칙만 지워서는 닫히지 않을 수 있으면 차단 규칙을 넣는다.
+    let mut open_anyway = firewall.group_policy();
+    for profile in PROFILES {
+        open_anyway |= firewall.allows_by_default(profile)?;
+    }
     let wish = Wish {
-        record,
+        tag: format!("{record}-{:x}", Local::now().timestamp_millis()),
         keep,
         allow,
         protocols,
@@ -527,7 +501,7 @@ pub fn wanted(change: &Change, keep: bool, record: u64) -> Result<State> {
         profiles: if allow { current } else { ALL_PROFILES },
     };
     let own = rules::wanted(&own, &wish, |protocol| {
-        others(true, protocol).next().is_none()
+        !open_anyway && !rules.iter().any(|r| r.may_let_in(target, protocol))
     });
     Ok(own_state(change, &own))
 }
@@ -583,9 +557,9 @@ fn set_as_admin(set: &Set) -> Result<()> {
     }
     let mut removed = Vec::new();
     for rule in from.iter().filter(|r| !to.contains(r)) {
-        let name = decode(rule)?.name;
-        firewall.remove(&name)?;
-        removed.push(name);
+        let own = decode(rule)?;
+        firewall.remove(&own, port, program)?;
+        removed.push(own.name);
     }
     if removed.iter().any(|name| rules::temporary(name)) {
         // 규칙은 이미 바뀌었으므로 여기서 실패해도 오류로 알리지 않는다. 남은 작업은 다음 부팅 때 스스로 없어진다.

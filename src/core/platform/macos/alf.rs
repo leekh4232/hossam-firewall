@@ -287,6 +287,7 @@ fn parse_apps(text: &str) -> Option<Vec<App>> {
                 name: app_name(entry).into(),
                 path: entry.starts_with('/').then(|| entry.into()),
                 state: AppState::NotChecked,
+                limited: None,
             });
         }
     }
