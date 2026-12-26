@@ -24,6 +24,9 @@ use job::Job;
 /// GitHub 쪽 허용을 해제하는 곳
 const REVOKE_PAGE: &str = "https://github.com/settings/apps/authorizations";
 
+/// 도움말이 여는 사용법
+const MANUAL_PAGE: &str = "https://hfw.hossam.kr/manual.html";
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -91,6 +94,7 @@ pub enum Page {
     Issue,
     Issues,
     Revoke,
+    Manual,
 }
 
 #[derive(Default)]
@@ -193,6 +197,7 @@ impl Feedback {
             Page::Issue => pages.issue.clone(),
             Page::Issues => Some(github::issues_page()),
             Page::Revoke => Some(REVOKE_PAGE.into()),
+            Page::Manual => Some(MANUAL_PAGE.into()),
         }
     }
 

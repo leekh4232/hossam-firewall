@@ -3,7 +3,7 @@ members = ["feedback", "gui"]
 
 [package]
 name = "hossam-firewall"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.100"
 description = "macOS·Windows 방화벽 상태를 보고 관리하는 앱"

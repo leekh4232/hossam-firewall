@@ -263,6 +263,7 @@ test("불편한 점 보내기는 단계마다 할 수 있는 것만 보인다", 
 test("왼쪽 메뉴는 단추다", () => {
   const text = clean(views.root(example("windows", { page: "ports" })));
   for (const page of PAGES) assert.match(text, new RegExp(`<button type="button" id="side-${page}" data-do="go" data-page="${page}"`));
+  assert.match(text, /id="side-manual" data-do="feedback-page" data-page="manual">도움말</);
   assert.equal(text.match(/aria-current="page"/g).length, 1);
 });
 

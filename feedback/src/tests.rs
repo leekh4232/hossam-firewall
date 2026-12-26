@@ -296,6 +296,13 @@ fn login_page_outside_github_is_not_opened() {
 }
 
 #[test]
+fn manual_page_is_fixed() {
+    let lab = lab(Memory::default(), vec![]);
+    let manual = lab.feedback.page(Page::Manual);
+    assert_eq!(manual.as_deref(), Some("https://hfw.hossam.kr/manual.html"));
+}
+
+#[test]
 fn cancel_during_sign_in_keeps_no_token() {
     let lab = lab(Memory::default(), vec![code(), token()]);
     lab.feedback.start("제목".into(), "내용".into());

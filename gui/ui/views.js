@@ -90,7 +90,7 @@ const side = (s) => html`<nav class="side" aria-label="기능">${Object.entries(
     html`<button type="button" id="side-${page}" data-do="go" data-page="${page}"${s.page === page && html` aria-current="page"`}>${name}${
       page === "protect" && html` <small id="side-pending"${!pending(s) && html` hidden`}>등록 안 함</small>`
     }</button>`,
-)}<button type="button" id="side-feedback" data-do="feedback">불편한 점 보내기</button></nav>`;
+)}<button type="button" id="side-feedback" data-do="feedback">불편한 점 보내기</button><button type="button" id="side-manual" data-do="feedback-page" data-page="manual">도움말</button></nav>`;
 
 function head(s, text, actions) {
   const reading = s.reading?.slow;

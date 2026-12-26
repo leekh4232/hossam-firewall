@@ -268,7 +268,9 @@ fn main() -> ExitCode {
         });
     #[cfg(target_os = "macos")]
     let app = app.menu(menu).on_menu_event(|app, event| {
-        if event.id() == QUIT
+        if event.id() == MANUAL {
+            app.state::<Feedback>().open_page(Page::Manual);
+        } else if event.id() == QUIT
             && let Some(window) = app.get_webview_window("main")
         {
             let _ = window.close();
@@ -285,6 +287,8 @@ fn main() -> ExitCode {
 
 #[cfg(target_os = "macos")]
 const QUIT: &str = "quit";
+#[cfg(target_os = "macos")]
+const MANUAL: &str = "manual";
 
 /// 기본 메뉴의 끝내기는 바꾸는 중에도 앱을 끝내므로, 창 닫기와 같은 길로 보낸다.
 #[cfg(target_os = "macos")]
@@ -318,5 +322,7 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
             &Item::select_all(app, Some("전체 선택"))?,
         ],
     )?;
-    Menu::with_items(app, &[&main, &edit])
+    let manual = MenuItem::with_id(app, MANUAL, "사용법", true, None::<&str>)?;
+    let help = Submenu::with_items(app, "도움말", true, &[&manual])?;
+    Menu::with_items(app, &[&main, &edit, &help])
 }
