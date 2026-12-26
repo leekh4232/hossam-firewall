@@ -436,3 +436,11 @@ test("끝났는지 모르는 변경은 실패라고 하지 않는다", () => {
   assert.match(text, /결과를 확인하지 못했습니다/);
   assert.doesNotMatch(text, /다시 시도/);
 });
+
+test("다른 사용자의 프로그램을 못 읽었으면 쓰는 프로그램이 없다고 하지 않는다", () => {
+  const change = { action: "port_close", target: { port: 58081, protocol: "both" } };
+  const s = example("macos");
+  assert.match(clean(views.dialog(dialog(change), s)), /쓰는 프로그램.*없음/s);
+  Object.assign(s.view.firewall.Ok.waiting, { state: "not_checked", reason: "needs_admin" });
+  assert.match(clean(views.dialog(dialog(change), s)), /쓰는 프로그램[^가-힣]*확인 안 함/);
+});

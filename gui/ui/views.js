@@ -836,7 +836,7 @@ function portRows(d, s) {
   if (windows && open)
     rows.push(["프로필", status.profiles.filter((p) => p.current).map((p) => PROFILES[p.profile][0]).join(", ") + " (지금 사용 중)"]);
   rows.push(
-    ["쓰는 프로그램", [...new Set(here.map(programName))].join(", ") || "없음"],
+    ["쓰는 프로그램", [...new Set(here.map(programName))].join(", ") || (waiting.state === "ok" ? "없음" : "확인 안 함")],
     ["유지", keepWord(d.keep)],
   );
   return rows;
