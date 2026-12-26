@@ -17,9 +17,11 @@ import {
   portText,
   reach,
   recordState,
+  samePath,
   shortTime,
   stateWords,
   subject,
+  switchValue,
   toggleName,
 } from "./words.js";
 
@@ -37,6 +39,7 @@ const mark = ([look, text]) => html`<span class="${look}">${text}</span>`;
 
 /** 단추. `data`는 data-* 속성으로 넣어 app.js의 처리기에 넘긴다. */
 function button(text, act, { look = "", disabled = false, id = "", ...data } = {}) {
+  data = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
   const attributes = Object.entries(data).map(([k, v]) => html` data-${k}="${String(v)}"`);
   return html`<button type="button" class="${look}" id="${id || `do-${act}-${Object.values(data).join("-")}`}" data-do="${act}"${attributes}${disabled && html` disabled`}>${text}</button>`;
 }
@@ -77,7 +80,7 @@ const untrusted = (s) => s.view && !["registered", "pending"].includes(s.view.pr
 export const pending = (s) => s.view?.protect.Ok?.setup === "pending";
 
 const isProtectedPort = (s, port) => protectedItems(s).some((i) => i.port === port);
-const isProtectedApp = (s, path) => protectedItems(s).some((i) => i.path === path);
+const isProtectedApp = (s, path) => protectedItems(s).some((i) => samePath(i.path, path));
 
 export const root = (s) =>
   needsSetup(s) ? firstRun(s) : html`<div class="app">${side(s)}<main class="pane" id="pane">${pane(s)}</main></div>`;
@@ -188,11 +191,14 @@ const askPf = (s) =>
     button("포트 규칙 읽기", "read-pf"),
   );
 
+/** 앱 밖에서 바꾼 규칙은 다시 읽어야 보인다. */
+const rereadPf = (s) => !isWindows(s) && firewall(s).pf_read_at && button("포트 규칙 다시 읽기", "read-pf");
+
 // G1~G3
 function status(s) {
   const { status } = firewall(s);
   const off = (status.profiles ?? []).filter((p) => !p.enabled).map((p) => PROFILES[p.profile][0]);
-  return html`${head(s, readTimes(s), refresh())}${notices(s)}${askPf(s)}${groupPolicy(s)}${
+  return html`${head(s, readTimes(s), html`${rereadPf(s)}${refresh()}`)}${notices(s)}${askPf(s)}${groupPolicy(s)}${
     off.length > 0 &&
     notice(
       "warn",
@@ -273,7 +279,8 @@ const programName = (w) => (w.program ? baseName(w.program) : "알 수 없는 �
 // G4~G8
 function find(s) {
   const { port, result, at, error, busy } = s.find;
-  const subtitle = busy ? "검사하는 중" : at ? `${at}에 검사함` : "어느 쪽이 접속을 막는지 차례로 봅니다";
+  const pf = firewall(s).pf_read_at;
+  const subtitle = busy ? "검사하는 중" : at ? `${at}에 검사함${pf ? ` · 포트 규칙 ${pf.slice(11, 16)}` : ""}` : "어느 쪽이 접속을 막는지 차례로 봅니다";
   return html`${head(s, subtitle)}${notices(s)}
 <form class="finder" data-form="find"><label for="find-port">접속이 안 되는 포트 번호</label>
 <input id="find-port" type="text" inputmode="numeric" autocomplete="off" value="${port}"${error && html` aria-invalid="true"`}>
@@ -296,10 +303,18 @@ function findList(s) {
 
 function findResult(s, result) {
   const [look, title, text] = conclusion(result);
-  return html`${notice(look, html`<strong>${title}</strong><br>${text}`)}
+  return html`${notice(look, html`<strong>${title}</strong><br>${text}`)}${
+    result.protocol &&
+    html`<p class="sub">이 포트는 TCP와 UDP를 모두 받습니다. 아래는 더 막힌 쪽인 ${PROTOCOLS[result.protocol]}의 결과입니다.</p>`
+  }
 ${steps(result.checks.map((check) => explain(check, result.port, result)))}
-<div class="actions">${fixes(s, result)}${button("다시 검사", "diagnose", { port: result.port })}</div>`;
+<div class="actions">${fixes(s, result)}${reread(s, result)}${button("다시 검사", "diagnose", { port: result.port, protocol: s.find.protocol })}</div>`;
 }
+
+const reread = (s, { port }) =>
+  !isWindows(s) &&
+  firewall(s).pf_read_at &&
+  button("포트 규칙까지 다시 읽고 검사", "read-pf", { port, protocol: s.find.protocol });
 
 function fixes(s, { port, verdict, checks }) {
   const check = (name) => checks.find((c) => c.name === name);
@@ -322,14 +337,14 @@ function fixes(s, { port, verdict, checks }) {
     case "no_allow_rule":
       return button(`${port}번 열기`, "port", { ...main, op: "open", port });
   }
-  return check("pf")?.reason === "needs_admin" && button("포트 규칙까지 검사", "read-pf", { ...main, port });
+  return check("pf")?.reason === "needs_admin" && button("포트 규칙까지 검사", "read-pf", { ...main, port, protocol: s.find.protocol });
 }
 
 // G9, G10
 function ports(s) {
   const { rules } = firewall(s);
   const windows = isWindows(s);
-  const actions = html`${refresh()}${
+  const actions = html`${rereadPf(s)}${refresh()}${
     windows
       ? button("포트 열기", "port", { look: "main", op: "open" })
       : button("포트 번호로 닫기", "port", { op: "close" })
@@ -401,6 +416,9 @@ function apps(s) {
 <div id="app-list">${appList(s)}</div>`;
 }
 
+/** 지금 네트워크의 모든 접속에 맞는 규칙이 아닐 때 */
+const LIMITED = { conditional: "조건 있음", other_profile: "다른 프로필" };
+
 const normal = (text) => text.normalize("NFC").toLowerCase();
 const foundApps = (s) => firewall(s).apps.items.filter((app) => normal(app.name).includes(normal(s.query.trim())));
 
@@ -423,13 +441,12 @@ export function appList(s) {
       "글자를 지우거나 앱 파일을 직접 고르세요.",
       html`${button("글자 지우기", "clear-query")}${button("앱 추가", "add-app", { id: "add-app-empty" })}`,
     );
-  const same = (a, b) => a != null && b != null && (isWindows(s) ? a.toLowerCase() === b.toLowerCase() : a === b);
   const rows = found.map((app) => {
-    const used = waiting.items.filter((w) => same(w.program, app.path)).map((w) => w.port);
+    const used = waiting.items.filter((w) => samePath(w.program, app.path)).map((w) => w.port);
     const op = app.state === "blocked" ? "allow" : "block";
     return [
       titled(app.name, html`${app.name}${isProtectedApp(s, app.path) && html` <small>보호 앱</small>`}`),
-      mark(appState(app.state)),
+      html`${mark(appState(app.state))}${app.limited && html` <small>${LIMITED[app.limited]}</small>`}`,
       [...new Set(used)].join(", "),
       app.path
         ? button(op === "allow" ? "허용" : "차단", "app", { op, path: app.path })
@@ -468,7 +485,14 @@ function toggles(s) {
 
 // G24, G25
 function history(s) {
-  const top = html`${head(s, "이 앱이 바꾼 것만 보입니다", refresh())}${notices(s)}`;
+  const lines = s.view.unreadable ?? [];
+  const top = html`${head(s, "이 앱이 바꾼 것만 보입니다", refresh())}${notices(s)}${
+    lines.length > 0 &&
+    notice(
+      "warn",
+      html`<strong>기록 ${lines.length}건을 읽지 못해 뺐습니다.</strong> 기록 파일(history.jsonl)의 ${lines.join(", ")}번째 줄이 깨졌거나 새 버전이 쓴 것입니다. 그 줄은 지우지 않고 그대로 둡니다.`,
+    )
+  }`;
   const { Ok: records, Err: error } = s.view.records;
   if (error) return html`${top}${unreadable(error)}`;
   if (records.length === 0)
@@ -483,7 +507,7 @@ function history(s) {
     r.via === "gui" ? "화면" : "명령",
     r.label,
     mark(recordState(r)),
-    r.status === "applied" && r.action !== "undo" && button("되돌리기", "undo", { record: r.id }),
+    r.undoable && button("되돌리기", "undo", { record: r.id }),
   ]);
   return html`${top}${table(["번호", "때", "한 곳", "바꾼 것", "상태", ""], rows)}`;
 }
@@ -510,35 +534,63 @@ function protect(s) {
 <p class="sub">AI와 다른 프로그램은 이 앱의 명령으로 목록을 볼 수만 있습니다.</p>`;
 }
 
+/** 맥에서 시스템 서비스의 포트를 대신 여는 프로그램. 포트마다 다른 서비스다. */
+const LAUNCHD = "/sbin/launchd";
+const SERVICES = { 445: "파일 공유", 3283: "원격 관리", 5900: "화면 공유" };
+
 /** 첫 실행 화면에서 고를 수 있는 것. 같은 프로그램의 포트를 한 줄로 모은다. */
 export function candidates(s) {
-  const programs = new Map();
+  const found = new Map();
   for (const w of firewall(s)?.waiting.items ?? []) {
     if (!w.program || w.local_only) continue;
-    const ports = programs.get(w.program) ?? new Map();
-    ports.set(`${w.port} ${PROTOCOLS[w.protocol]}`, w.port);
-    programs.set(w.program, ports);
+    const service = w.program === LAUNCHD;
+    // 내장 포트는 이미 보호한다.
+    if (service && isProtectedPort(s, w.port)) continue;
+    const key = service ? `${LAUNCHD}:${w.port}` : w.program;
+    const name = service ? (SERVICES[w.port] ?? "시스템 서비스") : baseName(w.program);
+    const one = found.get(key) ?? { key, name, path: service ? null : w.program, ports: new Map() };
+    one.ports.set(`${w.port} ${PROTOCOLS[w.protocol]}`, w.port);
+    found.set(key, one);
   }
-  return [...programs].map(([path, ports]) => ({
-    path,
+  return [...found.values()].map(({ ports, ...one }) => ({
+    ...one,
     labels: [...ports.keys()],
     ports: [...new Set(ports.values())],
   }));
 }
 
+/** 첫 실행 화면에서 고른 것. 같은 대상이면 앞의 것이 남아, 설명을 직접 적은 것을 앞에 둔다. */
+export function setupItems(s) {
+  const { chosen, extra } = s.setup;
+  const programs = candidates(s).filter(({ key }) => chosen.includes(key));
+  const items = programs.flatMap(({ name, path, ports }) => [
+    ...(path ? [{ type: "app", path, note: "원격 접속 앱", builtin: false }] : []),
+    ...ports.map((port) => ({ type: "port", port, note: path ? `${name}의 포트` : name, builtin: false })),
+  ]);
+  return [...extra, ...items];
+}
+
 // G30
 function firstRun(s) {
   const { chosen, extra } = s.setup;
-  const rows = candidates(s).map(({ path, labels }) => [
-    html`<label><input type="checkbox" id="pick-${path}" data-pick="${path}"${chosen.includes(path) && html` checked`}> ${titled(baseName(path), baseName(path))}</label>`,
+  const found = candidates(s);
+  const rows = found.map(({ key, name, labels }) => [
+    html`<label><input type="checkbox" id="pick-${key}" data-pick="${key}"${chosen.includes(key) && html` checked`}> ${titled(name, name)}</label>`,
     labels.join(", "),
   ]);
-  const names = [...chosen.map(baseName), ...extra.map((i) => (i.port ? `${i.port}번` : baseName(i.path)))];
+  const names = [...found.filter(({ key }) => chosen.includes(key)).map(({ name }) => name), ...extra.map((i) => (i.port ? `${i.port}번` : baseName(i.path)))];
   const label = names.length > 2 ? `${names[0]} 외 ${names.length - 1}개 등록` : `${names.join(", ")} 등록`;
   return html`<div class="app full"><main class="first">
 <h1>원격 접속에 쓰는 것을 골라 주세요</h1>
 <p>등록해 두면 실수로 막아 원격 접속이 끊기는 일을 줄일 수 있습니다.</p>
-${notice("warn", "등록하기 전에는 SSH 22번과 원격 데스크톱 3389번만 보호합니다.")}
+${notice("warn", "등록하기 전에는 SSH 22번과 원격 데스크톱 3389번만 보호합니다.")}${
+    firewall(s)?.waiting.reason === "needs_admin" &&
+    notice(
+      "warn",
+      "일부만 읽었습니다. 화면 공유처럼 시스템이 여는 것은 포트 규칙을 읽어야 보입니다. 관리자 인증을 한 번 받습니다.",
+      button("포트 규칙 읽기", "read-pf"),
+    )
+  }
 <h2>연결을 기다리는 프로그램</h2>
 ${rows.length > 0 ? table(["프로그램", "포트"], rows) : html`<p>바깥 연결을 기다리는 프로그램이 없습니다.</p>`}
 ${extra.length > 0 && html`<h2>직접 고른 것</h2>${table(
@@ -608,6 +660,14 @@ ${notice("bad", html`<strong>관리자 인증을 받지 못했습니다.</strong
       d.kind === "change" ? `${josa(subject(d.change), "은/는")} 바뀌지 않았습니다.` : "바뀐 것이 없습니다."
     }`)}
 <p>이 계정이 관리자인지 확인하고 다시 시도하세요.</p>${actions(close("닫기"), retry)}`;
+  if (error.code === "result_unknown")
+    return html`${title("결과를 확인하지 못했습니다")}
+${notice("warn", html`<strong>${error.message}</strong>`)}
+<p>${error.next}</p>${actions(close("닫기"), d.kind === "change" && button("화면에서 보기", "show-target", { look: "main" }))}`;
+  if (error.code === "protect_changed")
+    return html`${title("저장하지 않았습니다")}
+${notice("warn", html`<strong>${error.message}</strong>`)}
+<p>${error.next}</p>${actions(close("닫기"))}`;
   if (error.code === "verify_failed" && error.details)
     return html`${title("적용을 확인하지 못했습니다")}
 ${notice("bad", html`<strong>다시 읽은 값이 원하는 값과 다릅니다.</strong>${
@@ -670,7 +730,7 @@ export function preview(d, s) {
   const name = actionName(d.change);
   return html`${
     d.moved && notice("warn", "그 사이 값이 바뀌어 바뀔 내용을 다시 계산했습니다. 다시 확인하세요.")
-  }${hits.length > 0 && danger(hits)}${isTurningOff(d.change) && turningOff(d.change, s)}
+  }${d.found && notice("warn", "관리자 권한으로 다시 보니 막히는 보호 대상이 더 있어 멈췄습니다. 아무것도 바꾸지 않았습니다.")}${hits.length > 0 && danger(hits)}${isTurningOff(d.change) && turningOff(d.change, s)}
 ${d.change.action === "rule_disable" && ruleList(d.change.target.rules)}
 ${d.original && html`<p>${d.recordText}</p>`}
 ${changes(changeRows(d, s))}
@@ -712,9 +772,12 @@ function turningOff(change, s) {
 
 function danger(hits) {
   const names = hits.map((h) => `${h.port ? `${h.port}번` : baseName(h.path)}${h.note && ` (${h.note})`}`).join(", ");
+  const unsure = hits.some((h) => h.unsure);
   return notice(
     "bad",
-    html`<strong>위험: 보호 대상 ${hits.length}개가 막힐 수 있습니다.</strong><br>${names}. 원격으로 이 컴퓨터에 다시 들어오지 못할 수 있고, 지금 원격으로 접속해 있다면 그 연결도 끊길 수 있습니다.`,
+    html`<strong>위험: 보호 대상 ${hits.length}개가 막힐 수 있습니다.</strong><br>${names}. 원격으로 이 컴퓨터에 다시 들어오지 못할 수 있고, 지금 원격으로 접속해 있다면 그 연결도 끊길 수 있습니다.${
+      unsure && " 어떤 프로그램이 쓰는 포트인지 다 볼 수 없어 막힐 수 있는 것으로 다룹니다."
+    }`,
   );
 }
 
@@ -738,9 +801,9 @@ export function changeRows(d, s) {
   }
   if (target.port !== undefined) return portRows(d, s);
   if (target.path !== undefined)
-    return [["들어오는 연결", arrow(appNow(target.path, s), action === "app_allow" ? ["ok", "허용"] : ["bad", "차단"])], ["앱", target.path]];
+    return [["들어오는 연결", arrow(appNow(d, s), action === "app_allow" ? ["ok", "허용"] : ["bad", "차단"])], ["앱", target.path]];
   if (action === "rule_disable") return [["규칙 상태", "켜짐 → 꺼짐"]];
-  const rows = [[toggleName(d.change), before ? arrow(["", onOff(before.enabled)], ["", onOff(target.enabled)]) : onOff(target.enabled)]];
+  const rows = [[toggleName(d.change), before ? arrow(["", onOff(switchValue(d.change, before))], ["", onOff(target.enabled)]) : onOff(target.enabled)]];
   if (action === "block_all_set")
     rows.push(["허용한 앱의 접속", target.enabled ? arrow(["", "받음"], ["bad", "막힘"]) : arrow(["", "막힘"], ["ok", "받음"])]);
   if (action === "stealth_set")
@@ -751,9 +814,11 @@ export function changeRows(d, s) {
   return rows;
 }
 
-function appNow(path, s) {
-  const same = (a) => a.path?.toLowerCase() === path.toLowerCase();
-  return appState(firewall(s)?.apps.items.find(same)?.state ?? "unlisted");
+/** 윈도우의 `before`는 이 앱이 넣은 규칙만이라, 다른 규칙까지 본 앱 목록에서 찾는다. */
+function appNow({ change, preview }, s) {
+  if (!isWindows(s)) return stateWords(preview?.before, false);
+  const app = firewall(s)?.apps.items.find((a) => samePath(a.path, change.target.path));
+  return appState(app?.state ?? "unlisted");
 }
 
 function portRows(d, s) {

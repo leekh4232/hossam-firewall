@@ -1,7 +1,7 @@
 // 화면의 상태를 들고 핵심 기능을 부른다. 모양은 views.js, 말은 words.js에 있다.
 
 import * as views from "./views.js";
-import { actionName, baseName, differences, doneText, shortTime, toggleName } from "./words.js";
+import { actionName, baseName, differences, doneText, samePath, shortTime, toggleName } from "./words.js";
 
 const { invoke, Channel } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
@@ -167,15 +167,16 @@ const parsePort = (text) => {
 };
 const BAD_PORT = "1부터 65535 사이의 번호를 입력하세요.";
 
-async function diagnose(text) {
+/** `protocol`은 표에서 고른 줄의 것. 번호를 직접 넣었으면 없음 */
+async function diagnose(text, protocol) {
   const port = parsePort(text);
   s.page = "find";
-  s.find = { port: text, result: null, busy: port !== null, error: port === null && BAD_PORT };
+  s.find = { port: text, protocol, result: null, busy: port !== null, error: port === null && BAD_PORT };
   render();
   if (port === null) return;
   const find = s.find;
   try {
-    find.result = await invoke("diagnose", { port });
+    find.result = await invoke("diagnose", { port, protocol: protocol ?? null });
     find.at = clock();
   } catch (error) {
     find.error = error.message ?? String(error);
@@ -190,7 +191,7 @@ const isConfirming = () => dialog?.kind === "change" && dialog.stage === "confir
 const isWaiting = () => ["waiting", "applying"].includes(dialog?.stage);
 
 function openChange(change, options = {}) {
-  dialog = { kind: "change", stage: "confirm", change, keep: false, typed: "", ...options };
+  dialog = { kind: "change", stage: "confirm", change, keep: false, typed: "", found: null, ...options };
   dialog.title ??= actionName(change);
   if (change.target.port !== undefined) syncPort();
   hideToast();
@@ -235,7 +236,7 @@ async function refreshPreview() {
     return false;
   }
   try {
-    const preview = await invoke("preview", { change, keep });
+    const preview = await invoke("preview", { change, keep, found: target.found ?? [] });
     if (!current()) return false;
     const moved = target.preview && facts(target.preview) !== facts(preview) && target.asked === question(target);
     if (moved) Object.assign(target, { moved: true, typed: "" });
@@ -276,6 +277,7 @@ async function submit() {
     return;
   }
   const { change, keep, typed } = target;
+  const found = target.found ?? [];
   target.stage = "waiting";
   renderDialog();
   const confirming = new Channel();
@@ -284,25 +286,36 @@ async function submit() {
     renderDialog();
   };
   try {
-    const done = await invoke("apply", { change, keep, typed: typed.normalize("NFC") || null, confirming });
-    dialog = null;
-    renderDialog();
+    const done = await invoke("apply", { change, keep, typed: typed.normalize("NFC") || null, found, confirming });
+    finish(target);
     toast(doneMessage(change, done));
     s.busy = null;
-    if (s.page === "find") diagnose(s.find.port);
+    if (s.page === "find") diagnose(s.find.port, s.find.protocol);
     else s.find.result = null;
   } catch (error) {
     if (error.code === "busy") {
       s.busy = target;
       target.stage = "confirm";
-      dialog = null;
+      finish(target);
+    } else if (error.code === "protected_found") {
+      // 권한이 없어 못 보던 보호 대상이다. 함께 보이고 다시 입력받는다.
+      Object.assign(target, { found: [...found, ...error.details], stage: "confirm", typed: "", preview: null });
+      renderDialog();
+      refreshPreview();
+      return;
     } else {
       target.error = error;
       target.stage = error.code === "changed_elsewhere" ? "changed" : "failed";
+      renderDialog();
     }
-    renderDialog();
   }
   await read({ own: true });
+}
+
+/** 끝난 일이 자기 창만 닫게 한다. */
+function finish(target) {
+  if (dialog === target) dialog = null;
+  renderDialog();
 }
 
 function doneMessage(change, { changed, record, warnings }) {
@@ -319,24 +332,26 @@ async function withAuth(kind, title, work, after) {
   renderDialog();
   try {
     await work();
-    dialog = null;
   } catch (error) {
     Object.assign(target, { stage: "failed", error });
+    renderDialog();
+    if (error.code === "protect_changed") await read({ own: true });
+    return;
   }
-  renderDialog();
-  if (!dialog) await after();
+  finish(target);
+  await after();
 }
 
-const readPf = (port) =>
+const readPf = (port, protocol) =>
   withAuth("pf", "포트 규칙 읽기", () => invoke("read_pf"), async () => {
     await read({ own: true });
-    if (port) await diagnose(port);
+    if (port) await diagnose(port, protocol);
   });
 
 // 보호 목록
 
 const saveProtected = (items, title, after = () => {}) =>
-  withAuth("save", title, () => invoke("save_protected", { items }), async () => {
+  withAuth("save", title, () => invoke("save_protected", { items, seen: protectedItems() }), async () => {
     toast({ text: "보호 목록을 저장했습니다." });
     after();
     await read({ own: true });
@@ -371,6 +386,15 @@ function submitProtect() {
     }
     item.port = port;
   }
+  if (op !== "remove") {
+    const others = setup ? [...protectedItems(), ...s.setup.extra] : protectedItems().filter((_, i) => i !== Number(index));
+    const same = (other) => (item.type === "port" ? other.port === item.port : samePath(other.path, item.path));
+    if (others.some(same)) {
+      dialog.problem = "이미 보호하는 대상입니다.";
+      renderDialog();
+      return;
+    }
+  }
   if (setup) {
     s.setup.extra.push(item);
     dialog = null;
@@ -386,16 +410,7 @@ function submitProtect() {
 }
 
 function saveSetup() {
-  const { chosen, extra } = s.setup;
-  const programs = views.candidates(s).filter(({ path }) => chosen.includes(path));
-  const items = programs.flatMap(({ path, ports }) => {
-    const note = `${baseName(path)}의 포트`;
-    return [
-      { type: "app", path, note: "원격 접속 앱", builtin: false },
-      ...ports.map((port) => ({ type: "port", port, note, builtin: false })),
-    ];
-  });
-  saveProtected([...items, ...extra], "보호 목록 등록", () => {
+  saveProtected(views.setupItems(s), "보호 목록 등록", () => {
     s.setup = { open: false, chosen: [], extra: [] };
   });
 }
@@ -550,8 +565,8 @@ const handlers = {
     renderDialog();
     refreshPreview();
   },
-  "read-pf": ({ port }) => readPf(port),
-  diagnose: ({ port }) => diagnose(port),
+  "read-pf": ({ port, protocol }) => readPf(port, protocol),
+  diagnose: ({ port, protocol }) => diagnose(port, protocol),
   port: openPort,
   app: ({ op, path }) => openChange({ action: `app_${op}`, target: { path } }, { keep: true }),
   "add-app": async () => {
@@ -625,7 +640,7 @@ const handlers = {
   },
   retry: () => {
     if (dialog.again) return dialog.again();
-    Object.assign(dialog, { stage: "confirm", typed: "", error: null, preview: null });
+    Object.assign(dialog, { stage: "confirm", typed: "", found: null, error: null, preview: null });
     renderDialog();
     refreshPreview();
   },
@@ -659,8 +674,7 @@ const inputs = {
   port: (value) => {
     const wasLocked = dialog.locked;
     dialog.port = value;
-    dialog.preview = null;
-    dialog.typed = "";
+    Object.assign(dialog, { preview: null, typed: "", found: null });
     syncPort();
     if (dialog.locked !== wasLocked) renderDialog();
     else renderPreview();
@@ -716,8 +730,7 @@ document.addEventListener("change", ({ target }) => {
   if (target.name === "op") dialog.change = { ...dialog.change, action: `app_${target.value}` };
   if (target.name === "keep") dialog.keep = target.value === "keep";
   if (target.name === "protocol") dialog.change.target.protocol = target.value;
-  dialog.preview = null;
-  dialog.typed = "";
+  Object.assign(dialog, { preview: null, typed: "", found: null });
   if (dialog.change.target.port !== undefined) syncPort();
   renderDialog();
   refreshPreview();
@@ -731,6 +744,11 @@ $("dialog").addEventListener("keydown", (event) => {
 $("dialog").addEventListener("cancel", (event) => {
   event.preventDefault();
   if (!isWaiting()) handlers.close();
+});
+
+// Esc를 거듭 누르면 브라우저 엔진이 `cancel`을 막아도 닫는다. 닫을 때가 아니면 다시 연다.
+$("dialog").addEventListener("close", () => {
+  if (dialog && !$("dialog").open) renderDialog();
 });
 
 // 창으로 돌아오면 다시 읽는다. 인증 창을 닫고 돌아온 때는 바꾸기가 끝난 뒤에 읽는다.

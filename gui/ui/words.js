@@ -11,6 +11,10 @@ export const PROFILES = {
 export const baseName = (path) =>
   path.replace(/[/\\]+$/, "").split(/[/\\]/).pop().normalize("NFC") || path;
 
+/** 방화벽은 같은 경로를 소문자로, 한글을 자모로 나눠 내기도 한다. */
+const plainPath = (path) => path.normalize("NFC").toLowerCase().replaceAll("\\", "/");
+export const samePath = (a, b) => a != null && b != null && plainPath(a) === plainPath(b);
+
 /** 앞말의 받침에 맞는 조사를 붙인다. 로마자는 끝소리를 어림한다. */
 export function josa(word, pair) {
   const [closed, open] = pair.split("/");
@@ -79,6 +83,10 @@ export function toggleName({ action, target }) {
   return target.profile ? PROFILES[target.profile][0] : "앱 방화벽";
 }
 
+/** 맥의 세 스위치 가운데 그 변경이 바꾸는 것의 값 */
+export const switchValue = ({ action }, state) =>
+  ({ block_all_set: state.block_all, stealth_set: state.stealth })[action] ?? state.enabled;
+
 /** 변경의 대상 */
 export function subject({ action, target }) {
   if (target.port) return `${target.port}번`;
@@ -117,6 +125,9 @@ export function doneText(change) {
 /** 기록과 미리보기에 든 상태. [모양, 말] */
 export function stateWords(state, windows) {
   if (state == null) return ["sub", "확인 안 함"];
+  // 맥은 하나를 바꾸면 다른 스위치도 함께 바뀌어 셋을 다 적는다.
+  if ("stealth" in state)
+    return ["", `앱 방화벽 ${onOff(state.enabled)}, 모두 차단 ${onOff(state.block_all)}, 은신 모드 ${onOff(state.stealth)}`];
   if ("enabled" in state) return ["", onOff(state.enabled)];
   if ("app" in state) {
     if (windows && state.app === "unlisted") return ["sub", "이 앱의 규칙 없음"];
@@ -134,16 +145,18 @@ const RECORD_ERRORS = {
   protected_target: "보호 대상",
 };
 
-export function recordState({ status, error }) {
+export function recordState({ status, error, action }) {
   switch (status) {
     case "applied":
       return ["ok", "적용됨"];
     case "undone":
       return ["sub", "되돌림"];
     case "expired":
-      return ["sub", "재부팅으로 풀림"];
+      return ["sub", action === "port_open" ? "재부팅으로 끝남" : "재부팅으로 풀림"];
+    case "running":
+      return ["now", "진행 중"];
     case "pending":
-      return ["warn", "확인 필요(도중에 멈춤)"];
+      return ["warn", error ? "확인 필요(끝났는지 모름)" : "확인 필요(도중에 멈춤)"];
   }
   return ["warn", error ? `실패(${RECORD_ERRORS[error] ?? error})` : "실패"];
 }

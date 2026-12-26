@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use hossam_firewall::core::error::{Error, Result};
 use hossam_firewall::core::history::Record;
-use hossam_firewall::core::model::{Change, Diagnosis, Overview, Via};
+use hossam_firewall::core::model::{Change, Diagnosis, Overview, Proto, Via};
 use hossam_firewall::core::protect::{self, Item, List};
 use hossam_firewall::core::{self, Preview, Request, platform};
 use hossam_firewall_feedback::{Draft, Failure, Feedback, Page, SignedIn};
@@ -45,30 +45,40 @@ struct View {
     firewall: Result<Overview<platform::Status>>,
     protect: Result<List>,
     records: Result<Vec<Labeled>>,
+    /// 변경 기록에서 못 읽은 줄의 번호
+    unreadable: Vec<usize>,
 }
 
 #[derive(Serialize)]
 struct Labeled {
     label: String,
+    undoable: bool,
     #[serde(flatten)]
     record: Record,
 }
 
 #[tauri::command(async)]
 fn read(step: Channel<()>) -> View {
+    let (records, unreadable) = match core::records() {
+        Ok(loaded) => {
+            let label = |record: Record| Labeled {
+                label: record.change.label(),
+                undoable: record.undoable(),
+                record,
+            };
+            let records = loaded.records.into_iter().rev().map(label).collect();
+            (Ok(records), loaded.unreadable)
+        }
+        Err(e) => (Err(e), vec![]),
+    };
     View {
         platform: platform::NAME,
         firewall: platform::overview(&|| {
             let _ = step.send(());
         }),
         protect: protect::load(),
-        records: core::records().map(|records| {
-            let label = |record: Record| Labeled {
-                label: record.change.label(),
-                record,
-            };
-            records.into_iter().rev().map(label).collect()
-        }),
+        records,
+        unreadable,
     }
 }
 
@@ -79,13 +89,13 @@ fn read_pf() -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn diagnose(port: u16) -> Result<Diagnosis> {
-    platform::diagnose(port, false)
+fn diagnose(port: u16, protocol: Option<Proto>) -> Result<Diagnosis> {
+    platform::diagnose(port, protocol, false)
 }
 
 #[tauri::command(async)]
-fn preview(change: Change, keep: bool) -> Result<Preview> {
-    core::preview(&change, keep)
+fn preview(change: Change, keep: bool, found: Vec<Item>) -> Result<Preview> {
+    core::preview(&change, keep, &found)
 }
 
 #[tauri::command(async)]
@@ -93,6 +103,7 @@ fn apply(
     change: Change,
     keep: bool,
     typed: Option<String>,
+    found: Vec<Item>,
     confirming: Channel<()>,
 ) -> Result<Value> {
     let _changing = Changing::start();
@@ -101,6 +112,7 @@ fn apply(
         keep,
         via: Via::Gui,
         typed,
+        found,
     };
     let applied = core::apply(request, &|| {
         let _ = confirming.send(());
@@ -113,9 +125,9 @@ fn apply(
 }
 
 #[tauri::command(async)]
-fn save_protected(items: Vec<Item>) -> Result<()> {
+fn save_protected(items: Vec<Item>, seen: Vec<Item>) -> Result<()> {
     let _changing = Changing::start();
-    protect::save(items)
+    core::save_protected(items, &seen)
 }
 
 /// 앱 파일을 고른다. 취소하면 없음

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as views from "../ui/views.js";
-import { address, conclusion, differences, josa, portText } from "../ui/words.js";
+import { address, conclusion, differences, josa, portText, recordState, stateWords } from "../ui/words.js";
 
 const PAGES = ["status", "find", "ports", "apps", "firewall", "history", "protect"];
 const SERVER = { macos: "/Applications/예시서버.app", windows: "C:\\예시\\예시서버.exe" };
@@ -75,6 +75,7 @@ function example(platform, change = {}) {
             action: "port_close",
             target: { port: 8080, protocol: "both" },
             status: "applied",
+            undoable: true,
             label: "8080번 포트 닫기",
           },
         ],
@@ -327,4 +328,111 @@ test("앱 밖에서 바뀐 값을 찾는다", () => {
 test("받침에 맞는 조사", () => {
   assert.equal(josa("예시서버", "을/를"), "예시서버를");
   assert.equal(josa("8080번", "을/를"), "8080번을");
+});
+
+test("보호 앱은 경로를 적는 방법이 달라도 같은 앱이다", () => {
+  const windows = example("windows", { page: "apps" });
+  windows.view.firewall.Ok.apps.items[0].path = SERVER.windows.toLowerCase();
+  assert.match(clean(views.root(windows)), /보호 앱.*8080/s);
+  const mac = example("macos", { page: "apps" });
+  mac.view.firewall.Ok.apps.items[0].path = SERVER.macos.normalize("NFD");
+  assert.match(clean(views.root(mac)), /보호 앱/);
+});
+
+test("막히는지 볼 수 없는 보호 대상은 까닭을 보인다", () => {
+  const change = { action: "port_close", target: { port: 7000, protocol: "tcp" } };
+  const hit = { type: "app", path: SERVER.macos, note: "예시", builtin: false };
+  const show = (unsure, found) => {
+    const d = dialog(change, { found });
+    d.preview.hits = [{ ...hit, unsure }];
+    return clean(views.dialog(d, example("macos")));
+  };
+  assert.match(show(true), /볼 수 없어 막힐 수 있는 것으로/);
+  assert.doesNotMatch(show(false), /볼 수 없어|관리자 권한으로 다시 보니/);
+  assert.match(show(false, [hit]), /관리자 권한으로 다시 보니.*다시 입력하세요/s);
+});
+
+test("맥 포트 규칙은 읽은 뒤에도 다시 읽을 수 있다", () => {
+  const s = example("macos");
+  s.view.firewall.Ok.pf_read_at = "2026-12-22T10:15:00+09:00";
+  for (const page of ["status", "ports"]) assert.match(clean(views.root({ ...s, page })), /data-do="read-pf"[^>]*>포트 규칙 다시 읽기/);
+  const { diagnosis } = s.view.firewall.Ok.waiting.items[0];
+  const checks = diagnosis.checks.map((c) => (c.name === "pf" ? check("pf") : c));
+  s.find = { port: "8080", protocol: "tcp", at: "10:20", result: { port: 8080, verdict: "firewall_not_cause", checks } };
+  const text = clean(views.root({ ...s, page: "find" }));
+  assert.match(text, /10:20에 검사함 · 포트 규칙 10:15/);
+  assert.match(text, /data-do="read-pf" data-port="8080" data-protocol="tcp">/);
+});
+
+test("원인 찾기는 어느 프로토콜의 결론인지 알린다", () => {
+  const s = example("windows", { page: "find" });
+  const checks = [check("listener"), check("allow_rule", "blocked", { reason: "no_allow_rule" })];
+  s.find = { port: "53", at: "10:15", result: { port: 53, protocol: "tcp", verdict: "no_allow_rule", checks } };
+  assert.match(clean(views.root(s)), /더 막힌 쪽인 TCP의 결과/);
+});
+
+test("첫 실행 화면은 시스템 서비스를 포트마다 보인다", () => {
+  const s = example("macos");
+  s.view.protect.Ok = { setup: "pending", protected: [{ type: "port", port: 22, note: "SSH", builtin: true }] };
+  const { waiting } = s.view.firewall.Ok;
+  const [known] = waiting.items;
+  const service = (port) => ({ ...known, port, protocol: "tcp", program: "/sbin/launchd" });
+  waiting.items = [known, service(22), service(5900), service(445)];
+  assert.deepEqual(views.candidates(s).map((c) => c.name), ["예시서버.app", "화면 공유", "파일 공유"]);
+  const extra = { type: "port", port: 8080, note: "직접 적음", builtin: false };
+  s.setup = { open: true, chosen: ["/sbin/launchd:5900", SERVER.macos], extra: [extra] };
+  const items = views.setupItems(s);
+  assert.equal(items[0], extra);
+  assert.deepEqual(items.map((i) => i.port ?? "앱"), [8080, "앱", 8080, 5900]);
+  assert.match(clean(views.root(s)), /예시서버\.app 외 2개 등록/);
+  assert.doesNotMatch(clean(views.root(s)), /일부만 읽었습니다/);
+  Object.assign(waiting, { state: "not_checked", reason: "needs_admin" });
+  assert.match(clean(views.root(s)), /일부만 읽었습니다.*data-do="read-pf"/s);
+});
+
+test("앱 확인 창은 핵심 기능이 읽은 지금 값을 보인다", () => {
+  const change = { action: "app_allow", target: { path: "/opt/example/none" } };
+  const d = dialog(change);
+  d.preview.before = { app: "blocked", rules: [] };
+  assert.match(clean(views.dialog(d, example("macos"))), /차단<\/span> → <span class="ok">허용/);
+});
+
+test("앱 목록은 지금 네트워크의 규칙이 아니면 알린다", () => {
+  const s = example("windows", { page: "apps" });
+  s.view.firewall.Ok.apps.items[0].limited = "other_profile";
+  assert.match(clean(views.root(s)), /<small>다른 프로필<\/small>/);
+});
+
+test("맥은 함께 바뀌는 스위치까지 보인다", () => {
+  const before = { enabled: true, block_all: true, stealth: true };
+  const change = { action: "block_all_set", target: { enabled: false } };
+  const d = dialog(change);
+  d.preview.before = before;
+  assert.match(clean(views.dialog(d, example("macos"))), /켜짐<\/span> → <span class="">꺼짐/);
+  assert.equal(stateWords(before, false)[1], "앱 방화벽 켜짐, 모두 차단 켜짐, 은신 모드 켜짐");
+  assert.equal(stateWords({ enabled: false }, false)[1], "꺼짐");
+});
+
+test("기록의 상태를 사실대로 적는다", () => {
+  const word = (record) => recordState(record)[1];
+  assert.equal(word({ status: "expired", action: "port_open" }), "재부팅으로 끝남");
+  assert.equal(word({ status: "expired", action: "port_close" }), "재부팅으로 풀림");
+  assert.equal(word({ status: "running" }), "진행 중");
+  const s = example("macos", { page: "history" });
+  const [record] = s.view.records.Ok;
+  s.view.records.Ok = [{ ...record, status: "failed", error: "pf_failed" }];
+  assert.match(clean(views.root(s)), /data-do="undo"/);
+  s.view.records.Ok = [{ ...record, undoable: false }];
+  s.view.unreadable = [2, 5];
+  const text = clean(views.root(s));
+  assert.doesNotMatch(text, /data-do="undo"/);
+  assert.match(text, /기록 2건을 읽지 못해.*2, 5번째 줄/s);
+});
+
+test("끝났는지 모르는 변경은 실패라고 하지 않는다", () => {
+  const change = { action: "port_close", target: { port: 8080, protocol: "tcp" } };
+  const error = { code: "result_unknown", message: "예시", next: "예시" };
+  const text = clean(views.dialog(dialog(change, { stage: "failed", error }), example("macos")));
+  assert.match(text, /결과를 확인하지 못했습니다/);
+  assert.doesNotMatch(text, /다시 시도/);
 });
