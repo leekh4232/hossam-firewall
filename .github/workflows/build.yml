@@ -75,11 +75,13 @@ jobs:
         working-directory: gui
         run: npx --yes @tauri-apps/cli@2.13.1 build ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }} -- --locked
 
+      # Rust 표준 라이브러리의 고지는 빌드에 쓴 도구 모음에서 가져와 버전을 맞춤. 파일이 없으면 cp가 실패해 빌드가 멈춤
       - name: 배포 파일 모으기
         shell: bash
         run: |
           mkdir -p dist/app
           cp LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt dist/app
+          cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" dist/app
           cp -R dist/app dist/cli
 
       # 산출물 올리기는 실행 권한을 지우므로 먼저 압축함
