@@ -57,7 +57,7 @@ jobs:
 
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --locked -p hossam-firewall -p hossam-firewall-feedback
+      - run: cargo test --locked -p mallang-firewall -p mallang-firewall-feedback
 
       - name: 화면 글 시험
         shell: bash
@@ -83,28 +83,30 @@ jobs:
           cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" dist/app
           cp -R dist/app dist/cli
 
-      # 산출물 올리기는 실행 권한을 지우므로 먼저 압축함
+      # 산출물 올리기는 실행 권한을 지우므로 먼저 압축함. hossam-firewall은 같은 명령의 다른 이름
       - name: 맥 압축
         if: runner.os == 'macOS'
         run: |
-          ditto "target/release/bundle/macos/Hossam Firewall.app" "dist/app/Hossam Firewall.app"
-          cp target/release/hossam-firewall dist/cli
-          ditto -c -k --norsrc dist/app hossam-firewall-${{ matrix.name }}.zip
-          ditto -c -k --norsrc dist/cli hossam-firewall-cli-${{ matrix.name }}.zip
+          ditto "target/release/bundle/macos/말랑말랑 방화벽.app" "dist/app/말랑말랑 방화벽.app"
+          cp target/release/mallang-firewall dist/cli
+          ln -s mallang-firewall dist/cli/hossam-firewall
+          ditto -c -k --norsrc dist/app mallang-firewall-${{ matrix.name }}.zip
+          ditto -c -k --norsrc dist/cli mallang-firewall-cli-${{ matrix.name }}.zip
           for file in *.zip; do zipinfo "$file"; done
 
       - name: 윈도우 압축
         if: runner.os == 'Windows'
         run: |
-          Copy-Item target/release/hossam-firewall-gui.exe dist/app
-          Copy-Item target/release/hossam-firewall.exe dist/cli
-          Compress-Archive dist/app/* hossam-firewall-${{ matrix.name }}.zip
-          Compress-Archive dist/cli/* hossam-firewall-cli-${{ matrix.name }}.zip
+          Copy-Item target/release/mallang-firewall-gui.exe dist/app
+          Copy-Item target/release/mallang-firewall.exe dist/cli
+          Copy-Item target/release/mallang-firewall.exe dist/cli/hossam-firewall.exe
+          Compress-Archive dist/app/* mallang-firewall-${{ matrix.name }}.zip
+          Compress-Archive dist/cli/* mallang-firewall-cli-${{ matrix.name }}.zip
 
       - uses: actions/upload-artifact@v7
         with:
-          name: hossam-firewall-${{ matrix.name }}
-          path: hossam-firewall-*.zip
+          name: mallang-firewall-${{ matrix.name }}
+          path: mallang-firewall-*.zip
           if-no-files-found: error
 
   release:
@@ -128,5 +130,5 @@ jobs:
         run: |
           (cd dist && sha256sum *.zip > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
-            --title "Hossam Firewall $GITHUB_REF_NAME" \
+            --title "말랑말랑 방화벽 $GITHUB_REF_NAME" \
             --notes-file ".github/release-notes/$GITHUB_REF_NAME.md"

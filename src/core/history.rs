@@ -228,7 +228,8 @@ mod tests {
 
     #[test]
     fn records_survive_rewrite_and_expire_after_boot() {
-        let dir = std::env::temp_dir().join(format!("hossam-firewall-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("mallang-firewall-test-{}", std::process::id()));
         let history = History::open(dir.clone()).unwrap();
         let change = Change::PortClose {
             port: 8080,
@@ -271,7 +272,7 @@ mod tests {
 
     #[test]
     fn a_broken_line_does_not_stop_the_rest() {
-        let dir = std::env::temp_dir().join(format!("hossam-firewall-bad-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mallang-firewall-bad-{}", std::process::id()));
         let history = History::open(dir.clone()).unwrap();
         let change = Change::StealthSet { enabled: true };
         history.begin(Via::Gui, change.clone(), true).unwrap();

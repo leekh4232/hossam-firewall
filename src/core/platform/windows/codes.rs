@@ -40,7 +40,7 @@ const FAILURES: [(&str, &str, &str); 7] = [
     (
         "protected_list_untrusted",
         "보호 목록 파일을 믿을 수 없어 막는 변경을 거절했습니다.",
-        "사람이 Hossam Firewall 앱의 보호 목록 화면에서 다시 등록해야 합니다.",
+        "사람이 말랑말랑 방화벽 앱의 보호 목록 화면에서 다시 등록해야 합니다.",
     ),
 ];
 const FIRST_FAILURE: u8 = 10;

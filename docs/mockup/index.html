@@ -69,11 +69,11 @@ const MAC_STATUS = `«b|방화벽 상태»  «d|10:15 기준»
 
 const GROUPS = {
 '주 메뉴와 상태': [
-['주 메뉴, 맥', '인자 없이 실행하면 바로 메뉴가 나옵니다. 첫 줄은 권한 없이 읽은 값입니다.', MAC, `«d|$» hossam-firewall
+['주 메뉴, 맥', '인자 없이 실행하면 바로 메뉴가 나옵니다. 첫 줄은 권한 없이 읽은 값입니다.', MAC, `«d|$» mallang-firewall
 «b|방화벽 관리»  앱 방화벽 «g|켜짐» · 포트 규칙 «y|확인 안 함(관리자 권한 필요)»
 
 ${MENU}`],
-['주 메뉴, 윈도우', '메뉴는 맥과 같고 첫 줄만 프로필 기준으로 바뀝니다.', WIN, `«d|PS C:\\>» hossam-firewall
+['주 메뉴, 윈도우', '메뉴는 맥과 같고 첫 줄만 프로필 기준으로 바뀝니다.', WIN, `«d|PS C:\\>» mallang-firewall
 «b|방화벽 관리»  지금 프로필 개인 · 방화벽 «g|켜짐»
 
 ${MENU}`],
@@ -332,7 +332,7 @@ Password:
 Password:
 «g|완료»  7000번을 보호 목록에 넣었습니다.
 «d|AI와 다른 프로그램은 이 목록을 볼 수만 있습니다.»`],
-['명령 모드의 결과', 'AI가 쓰는 통로입니다. 메뉴 없이 JSON을 냅니다. 보호 포트는 인증 창을 띄우기 전에 거절합니다.', MAC, `«d|$» hossam-firewall status
+['명령 모드의 결과', 'AI가 쓰는 통로입니다. 메뉴 없이 JSON을 냅니다. 보호 포트는 인증 창을 띄우기 전에 거절합니다.', MAC, `«d|$» mallang-firewall status
 {
   "ok": true,
   "platform": "macos",
@@ -341,7 +341,7 @@ Password:
     "pf": {"state": "not_checked", "reason": "needs_admin"}
   }
 }
-«d|$» hossam-firewall port close 22
+«d|$» mallang-firewall port close 22
 {
   "ok": false,
   "platform": "macos",

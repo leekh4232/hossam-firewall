@@ -4,7 +4,8 @@
 
 - 사람은 GUI(Tauri), AI는 명령을 씀. 명령은 인자를 받아 한 가지 일을 하고 JSON을 냄
 - 두 통로(화면, 명령)는 같은 핵심 기능을 부름. 보호 목록, 인증, 기록, 되돌리기는 핵심 기능 안에 있어 통로를 바꿔도 피할 수 없음
-- 앱 표시 이름은 Hossam Firewall임. 저장소와 실행 파일 이름은 `hossam-firewall`이며 공개 저장소임
+- 앱 표시 이름은 말랑말랑 방화벽임. 저장소와 명령 이름은 `mallang-firewall`이며 공개 저장소임. `hossam-firewall`은 같은 명령을 부르는 다른 이름으로, 배포 압축 파일에 함께 넣음
+- 앱 식별자, 저장 위치, pf 앵커, 부팅 작업, 윈도우 규칙과 예약 작업, 로그인 정보의 이름에는 `hossam-firewall`을 씀. 이 이름을 바꾸면 이미 저장한 설정과 기록, 넣어 둔 규칙을 찾지 못하므로 바꾸지 않음
 - 옛 터미널 시안 `mockup/index.html`(S 번호)은 기록으로만 남김
 - 상태: GUI 시안 2026-12-22 주인 확인. 기능과 명령은 2026-12-22 주인 확정
 
@@ -161,20 +162,20 @@
 
 | 명령 | 하는 일 | 바꿈 |
 |:--|:--|:--|
-| `hossam-firewall` | 도움말 | |
-| `hossam-firewall status [--with-pf]` | 상태 요약 | |
-| `hossam-firewall diagnose <포트> [--with-pf]` | 원인 찾기 | |
-| `hossam-firewall port list [--with-pf]` | 규칙과 연결 대기 포트 | |
-| `hossam-firewall port open <포트> [--proto tcp\|udp\|both] [--keep]` | 포트 열기 | ● |
-| `hossam-firewall port close <포트> [--proto tcp\|udp\|both] [--keep]` | 포트 닫기 | ● |
-| `hossam-firewall app list` | 앱 허용 목록 | |
-| `hossam-firewall app allow <경로>` / `app block <경로>` | 앱 허용·차단 | ● |
-| `hossam-firewall firewall on\|off [--profile domain\|private\|public]` | 방화벽 켜기·끄기. `--profile`은 윈도우 전용 | ● |
-| `hossam-firewall firewall block-all on\|off` | 모두 차단. 맥 전용 | ● |
-| `hossam-firewall firewall stealth on\|off` | 은신 모드. 맥 전용 | ● |
-| `hossam-firewall history [--limit <수>] [--offset <수>]` | 변경 기록 | |
-| `hossam-firewall undo <기록 번호>` | 한 건 되돌리기 | ● |
-| `hossam-firewall protect list` | 보호 목록 보기 | |
+| `mallang-firewall` | 도움말 | |
+| `mallang-firewall status [--with-pf]` | 상태 요약 | |
+| `mallang-firewall diagnose <포트> [--with-pf]` | 원인 찾기 | |
+| `mallang-firewall port list [--with-pf]` | 규칙과 연결 대기 포트 | |
+| `mallang-firewall port open <포트> [--proto tcp\|udp\|both] [--keep]` | 포트 열기 | ● |
+| `mallang-firewall port close <포트> [--proto tcp\|udp\|both] [--keep]` | 포트 닫기 | ● |
+| `mallang-firewall app list` | 앱 허용 목록 | |
+| `mallang-firewall app allow <경로>` / `app block <경로>` | 앱 허용·차단 | ● |
+| `mallang-firewall firewall on\|off [--profile domain\|private\|public]` | 방화벽 켜기·끄기. `--profile`은 윈도우 전용 | ● |
+| `mallang-firewall firewall block-all on\|off` | 모두 차단. 맥 전용 | ● |
+| `mallang-firewall firewall stealth on\|off` | 은신 모드. 맥 전용 | ● |
+| `mallang-firewall history [--limit <수>] [--offset <수>]` | 변경 기록 | |
+| `mallang-firewall undo <기록 번호>` | 한 건 되돌리기 | ● |
+| `mallang-firewall protect list` | 보호 목록 보기 | |
 
 - `--with-pf`: 맥에서 pf까지 읽음. 관리자 권한이 필요해 인증 창이 뜸. 붙이지 않으면 pf 항목은 `not_checked`로 나옴. 윈도우에서는 무시함
 - `--proto` 기본값은 `both`, `--keep`이 없으면 「재부팅까지」임
@@ -337,7 +338,7 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 ### 네트워크와 로그인 정보
 
 - 인터넷에는 「불편한 점 보내기」를 쓸 때만 연결함. 연결하는 곳은 `github.com`과 `api.github.com`이며 등록할 저장소는 코드에 고정함
-- 「도움말」은 앱이 연결하지 않고 기본 브라우저에 `https://hossam.kr/apps/hossam-firewall/manual.html`만 넘김. 주소는 코드에 고정함
+- 「도움말」은 앱이 연결하지 않고 기본 브라우저에 `https://hossam.kr/apps/mallang-firewall/manual.html`만 넘김. 주소는 코드에 고정함
 - 동작과 문구는 Hossam 앱의 [공통 규격](https://github.com/leekh4232/hossam-repo-sync/blob/main/docs/feedback-spec.md)을 따름
 - 코드는 `feedback/`에 따로 두고 화면만 부름. 방화벽을 다루는 핵심 기능과 명령에는 들어가지 않음
 - 윈도우에서 관리자로 다시 뜬 프로세스는 정해진 변경만 하고 끝나므로 이 기능에 닿지 않음. 맥의 관리자 스크립트도 네트워크를 쓰지 않음
@@ -374,7 +375,7 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 
 GUI는 시안을 주인이 확인한 뒤 붙이며, 아래 단계마다 화면과 명령을 함께 맞춤
 
-1. 뼈대와 자동 빌드: 공개 저장소를 만듦. 창이 열리고 상태 화면과 `status`가 앱 방화벽 켜짐 여부를 냄. 맥(Apple Silicon·Intel)과 윈도우 실행 파일을 자동으로 빌드함. 맥과 윈도우 창에서 한글 글꼴과 밝은·어두운 모양을 확인함
+1. 뼈대와 자동 빌드: 공개 저장소를 만듦. 창이 열리고 상태 화면과 `status`가 앱 방화벽 켜짐 여부를 냄. 맥과 윈도우 실행 파일을 자동으로 빌드함. 맥과 윈도우 창에서 한글 글꼴과 밝은·어두운 모양을 확인함
 2. 상태 보기와 원인 찾기: 읽기만 하는 기능을 모두 넣음
 3. 포트 열기·닫기: 보호 목록과 첫 실행 등록 화면, 인증, 기록, 되돌리기를 함께 넣음. 유지 기간은 「재부팅까지」만
 4. 앱 허용·차단과 방화벽 켜기·끄기(모두 차단, 은신 모드 포함): 간접적으로 끊기는 변경의 보호 검사를 넣음
@@ -409,8 +410,8 @@ GUI는 시안을 주인이 확인한 뒤 붙이며, 아래 단계마다 화면�
 
 | 실행 파일 | 쓰임 | 소스 |
 |:--|:--|:--|
-| `hossam-firewall` | 명령 13개, JSON 결과 | `src/main.rs`, `src/cli.rs` |
-| `hossam-firewall-gui` | 화면. 맥에서는 `Hossam Firewall.app`에 들어감 | `gui/`, `feedback/` |
+| `mallang-firewall` | 명령 13개, JSON 결과 | `src/main.rs`, `src/cli.rs` |
+| `mallang-firewall-gui` | 화면. 맥에서는 `말랑말랑 방화벽.app`에 들어감 | `gui/`, `feedback/` |
 
 - 둘로 나눈 까닭: 윈도우에서 창 앱으로 빌드하면 터미널에 JSON이 나오지 않을 수 있음
 - 둘 다 `src/lib.rs`의 핵심 기능을 부름

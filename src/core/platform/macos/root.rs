@@ -28,7 +28,7 @@ umask 022
 gate=$1; input=$2; script=$3; shift 3
 { read -r go < "$gate"; } 2>/dev/null
 [ "$go" = go ] || exit 0
-printf '%s' "$input" | /bin/sh -c "$script" hossam-firewall "$@" 2>&1
+printf '%s' "$input" | /bin/sh -c "$script" mallang-firewall "$@" 2>&1
 printf '\n@@exit %s\n' "$?""#;
 
 /// 인증 창에서 취소하면 `do shell script`가 내는 오류 -128 대신 [`CANCELED`]를 낸다.
@@ -74,7 +74,7 @@ impl Gate {
     fn new() -> io::Result<Self> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("hossam-firewall-{}-{number}", std::process::id());
+        let name = format!("mallang-firewall-{}-{number}", std::process::id());
         let path = std::env::temp_dir().join(name);
         let _ = fs::remove_file(&path);
         let text = CString::new(path.as_os_str().as_bytes())?;
@@ -123,8 +123,8 @@ fn run_as(
     let gate = Gate::new()?;
     let mut child = Command::new("/usr/bin/osascript")
         .args(["-e", applescript])
-        .arg(format!("hossam-firewall: {prompt}"))
-        .args([WRAPPER, "hossam-firewall"])
+        .arg(format!("말랑말랑 방화벽: {prompt}"))
+        .args([WRAPPER, "mallang-firewall"])
         .arg(&gate.0)
         .args([input, script])
         .args(args)

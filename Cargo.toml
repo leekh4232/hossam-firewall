@@ -2,12 +2,12 @@
 members = ["feedback", "gui"]
 
 [package]
-name = "hossam-firewall"
-version = "0.1.5"
+name = "mallang-firewall"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
 description = "macOS·Windows 방화벽 상태를 보고 관리하는 앱"
-repository = "https://github.com/leekh4232/hossam-firewall"
+repository = "https://github.com/leekh4232/mallang-firewall"
 license = "AGPL-3.0-or-later"
 publish = false
 

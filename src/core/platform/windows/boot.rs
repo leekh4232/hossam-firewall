@@ -114,7 +114,7 @@ fn task_xml(program: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-<RegistrationInfo><Description>hossam-firewall이 재부팅까지만 넣은 방화벽 규칙을 지움</Description></RegistrationInfo>
+<RegistrationInfo><Description>말랑말랑 방화벽이 재부팅까지만 넣은 방화벽 규칙을 지움</Description></RegistrationInfo>
 <Triggers><BootTrigger/></Triggers>
 <Principals><Principal id="system"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
 <Settings>

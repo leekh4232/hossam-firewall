@@ -1,7 +1,7 @@
 //! 「불편한 점 보내기」: GitHub에 로그인해 이 앱의 저장소에 이슈를 등록한다.
 //!
 //! Hossam 앱의 공통 규격(hossam-repo-sync의 docs/feedback-spec.md)을 따른다.
-//! 방화벽을 다루는 `hossam_firewall`과 서로 부르지 않으며, 일반 권한으로 도는 화면에서만 쓴다.
+//! 방화벽을 다루는 `mallang_firewall`과 서로 부르지 않으며, 일반 권한으로 도는 화면에서만 쓴다.
 
 mod account;
 mod credential;
@@ -25,7 +25,7 @@ use job::Job;
 const REVOKE_PAGE: &str = "https://github.com/settings/apps/authorizations";
 
 /// 도움말이 여는 사용법
-const MANUAL_PAGE: &str = "https://hossam.kr/apps/hossam-firewall/manual.html";
+const MANUAL_PAGE: &str = "https://hossam.kr/apps/mallang-firewall/manual.html";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

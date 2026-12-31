@@ -195,7 +195,7 @@ pub fn hits(change: &Change, undo: bool, found: &[Item]) -> Result<Vec<Hit>> {
             "protected_list_untrusted",
             "보호 목록 파일을 믿을 수 없어 막는 변경을 모두 거절합니다.",
         )
-        .next("사람이 Hossam Firewall 앱의 보호 목록 화면에서 다시 등록해야 합니다."));
+        .next("사람이 말랑말랑 방화벽 앱의 보호 목록 화면에서 다시 등록해야 합니다."));
     }
     let mut seen = platform::listeners();
     for listener in &mut seen.items {
@@ -289,7 +289,7 @@ pub fn found_error(item: &Item) -> Error {
             item.note()
         ),
     )
-    .next("사람이 Hossam Firewall 앱에서 직접 해야 합니다.")
+    .next("사람이 말랑말랑 방화벽 앱에서 직접 해야 합니다.")
     .details(json!([item]))
 }
 
@@ -343,7 +343,7 @@ fn check_typed(hits: &[Hit], via: Via, typed: Option<&str>) -> Result<()> {
             "protected_target",
             format!("보호 대상이 막힐 수 있어 명령으로 할 수 없습니다: {names}"),
         )
-        .next("사람이 Hossam Firewall 앱에서 직접 해야 합니다.")),
+        .next("사람이 말랑말랑 방화벽 앱에서 직접 해야 합니다.")),
         Via::Gui if typed == Some(first.item.label().as_str()) => Ok(()),
         Via::Gui => Err(Error::new(
             Kind::Protected,

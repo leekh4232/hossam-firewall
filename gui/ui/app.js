@@ -437,7 +437,7 @@ async function openFeedback() {
   const opened = await feedback("open");
   if (dialog) return;
   if (!opened) {
-    toast({ look: "warn", word: "주의", text: "다른 Hossam Firewall 창에서 보내기 창이 열려 있습니다." });
+    toast({ look: "warn", word: "주의", text: "다른 말랑말랑 방화벽 창에서 보내기 창이 열려 있습니다." });
     return;
   }
   const { draft, about } = opened;

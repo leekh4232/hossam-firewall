@@ -1,8 +1,8 @@
-# Hossam Firewall
+# 말랑말랑 방화벽
 
 접속이 안 되는 포트를 무엇이 막는지 찾고, macOS와 Windows의 방화벽을 한 화면에서 보고 관리하는 앱
 
-**[소개 페이지](https://hossam.kr/apps/hossam-firewall/) · [사용법](https://hossam.kr/apps/hossam-firewall/manual.html) · [내려받기](https://github.com/leekh4232/hossam-firewall/releases/latest)**
+**[소개 페이지](https://hossam.kr/apps/mallang-firewall/) · [사용법](https://hossam.kr/apps/mallang-firewall/manual.html) · [내려받기](https://github.com/leekh4232/mallang-firewall/releases/latest)**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/find-dark.webp">
@@ -26,7 +26,7 @@
 - 변경 기록과 한 건씩 되돌리기
 - 원격 접속 포트와 앱의 보호 목록
 - 불편한 점 보내기: 화면에서 쓴 글을 이 저장소의 공개 이슈로 등록
-- AI와 스크립트가 쓰는 [명령](#명령): 한 가지 일을 하고 JSON을 내는 `hossam-firewall`
+- AI와 스크립트가 쓰는 [명령](#명령): 한 가지 일을 하고 JSON을 내는 `mallang-firewall`
 
 ## 내려받기
 
@@ -41,11 +41,11 @@
 이어서 앱을 설치함. 서명이 없는 앱이라 처음 열기 전에 둘째 명령을 한 번 실행함. 이 명령은 macOS의 확인 절차를 건너뛰므로 이 방법으로 받은 앱에만 써야 함
 
 ```sh
-brew install --cask leekh4232/tap/hossam-firewall
-xattr -dr com.apple.quarantine "/Applications/Hossam Firewall.app"
+brew install --cask leekh4232/tap/mallang-firewall
+xattr -dr com.apple.quarantine "/Applications/말랑말랑 방화벽.app"
 ```
 
-직접 받은 앱이 「응용 프로그램」 폴더에 있으면 설치가 멈춤. 앱을 끝내고 휴지통으로 옮긴 뒤 다시 설치함. 설정은 남음
+직접 받은 앱(`말랑말랑 방화벽.app`이나 `Hossam Firewall.app`)이 「응용 프로그램」 폴더에 있으면 앱을 끝내고 휴지통으로 옮긴 뒤 설치함. 설정은 남음
 
 ### Scoop으로 설치
 
@@ -61,17 +61,19 @@ Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
 ```powershell
 scoop install git
 scoop bucket add hossam https://github.com/leekh4232/scoop-bucket
-scoop install hossam/hossam-firewall
+scoop install hossam/mallang-firewall
 ```
 
 직접 받은 앱을 쓰고 있었다면 앱을 끝내고 Scoop으로 설치한 뒤 이전 파일을 지움. 설정은 그대로 이어짐
 
 ### 업데이트와 삭제
 
-- 맥 업데이트: 앱을 끝낸 뒤 `brew update`, `brew upgrade --cask hossam-firewall` 실행. 맥이 다시 막으면 `xattr` 명령 재실행
-- 맥 삭제: `brew uninstall --cask hossam-firewall`
-- 윈도우 업데이트: 앱을 완전히 끝낸 뒤 `scoop update`, `scoop update hossam-firewall` 실행
-- 윈도우 삭제: `scoop uninstall hossam-firewall`
+- 맥 업데이트: 앱을 끝낸 뒤 `brew update`, `brew upgrade --cask mallang-firewall` 실행. 맥이 다시 막으면 `xattr` 명령 재실행
+- 믿을 수 없는 저장소라는 안내가 나올 때: 앱은 `brew trust --cask leekh4232/tap/mallang-firewall`, 명령은 `brew trust --cask leekh4232/tap/mallang-firewall-cli`를 실행하고 다시 하기
+- 맥 삭제: `brew uninstall --cask mallang-firewall`
+- 윈도우 업데이트: 앱을 완전히 끝낸 뒤 `scoop update`, `scoop update mallang-firewall` 실행
+- 윈도우에서 `scoop list`에 `hossam-firewall`이나 `hossam-firewall-cli`가 보일 때: `scoop update` 뒤에 그 이름으로 업데이트. 설정과 변경 기록은 유지
+- 윈도우 삭제: `scoop uninstall mallang-firewall`
 
 지우기 전에 앱의 변경 기록에서 남겨 둘 까닭이 없는 변경을 되돌리고 앱을 끝냄. 앱을 지워도 아래는 그대로 남음
 
@@ -82,32 +84,32 @@ scoop install hossam/hossam-firewall
 
 ### 명령 설치
 
-`hossam-firewall` 명령은 화면 앱과 따로 설치함. 맥에서는 설치한 뒤와 새 버전으로 올린 뒤에 둘째 명령을 한 번씩 실행함
+`mallang-firewall` 명령은 화면 앱과 따로 설치함. 맥에서는 설치한 뒤와 새 버전으로 올린 뒤에 둘째 명령을 한 번씩 실행함
 
 ```sh
-brew install --cask leekh4232/tap/hossam-firewall-cli
-xattr -d com.apple.quarantine "$(brew --prefix)/bin/hossam-firewall"
+brew install --cask leekh4232/tap/mallang-firewall-cli
+xattr -d com.apple.quarantine "$(brew --prefix)/bin/mallang-firewall"
 ```
 
 윈도우에서는 위의 방법으로 Scoop과 앱 목록을 준비한 뒤 실행함
 
 ```powershell
-scoop install hossam/hossam-firewall-cli
+scoop install hossam/mallang-firewall-cli
 ```
 
 ### 직접 내려받기
 
 | 화면 앱 | 파일 |
 |:--|:--|
-| 맥 Apple Silicon | [`hossam-firewall-macos-arm64.zip`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/hossam-firewall-macos-arm64.zip) |
-| 윈도우 64비트 | [`hossam-firewall-windows-x64.zip`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/hossam-firewall-windows-x64.zip) |
+| 맥 Apple Silicon | [`mallang-firewall-macos-arm64.zip`](https://github.com/leekh4232/mallang-firewall/releases/latest/download/mallang-firewall-macos-arm64.zip) |
+| 윈도우 64비트 | [`mallang-firewall-windows-x64.zip`](https://github.com/leekh4232/mallang-firewall/releases/latest/download/mallang-firewall-windows-x64.zip) |
 
 | 명령 | 파일 |
 |:--|:--|
-| 맥 Apple Silicon | [`hossam-firewall-cli-macos-arm64.zip`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/hossam-firewall-cli-macos-arm64.zip) |
-| 윈도우 64비트 | [`hossam-firewall-cli-windows-x64.zip`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/hossam-firewall-cli-windows-x64.zip) |
+| 맥 Apple Silicon | [`mallang-firewall-cli-macos-arm64.zip`](https://github.com/leekh4232/mallang-firewall/releases/latest/download/mallang-firewall-cli-macos-arm64.zip) |
+| 윈도우 64비트 | [`mallang-firewall-cli-windows-x64.zip`](https://github.com/leekh4232/mallang-firewall/releases/latest/download/mallang-firewall-cli-windows-x64.zip) |
 
-받은 파일의 SHA-256 값은 [`SHA256SUMS.txt`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/SHA256SUMS.txt)와 견줄 수 있음. 맥은 `shasum -a 256 <파일>`, 윈도우 PowerShell은 `Get-FileHash <파일>`로 구함
+받은 파일의 SHA-256 값은 [`SHA256SUMS.txt`](https://github.com/leekh4232/mallang-firewall/releases/latest/download/SHA256SUMS.txt)와 견줄 수 있음. 맥은 `shasum -a 256 <파일>`, 윈도우 PowerShell은 `Get-FileHash <파일>`로 구함
 
 ### 최소 요구
 
@@ -118,15 +120,15 @@ scoop install hossam/hossam-firewall-cli
 
 서명과 공증이 없어 내려받은 앱을 운영체제가 막을 수 있음. 아래 방법은 그 보호를 건너뛰므로 이 저장소의 릴리스에서 받은 파일에만 써야 함
 
-맥은 압축을 풀고 `Hossam Firewall.app`을 응용 프로그램 폴더로 옮긴 뒤 터미널에서 한 번 실행함
+맥은 압축을 풀고 `말랑말랑 방화벽.app`을 응용 프로그램 폴더로 옮긴 뒤 터미널에서 한 번 실행함
 
 ```sh
-xattr -d -r com.apple.quarantine "/Applications/Hossam Firewall.app"
+xattr -d -r com.apple.quarantine "/Applications/말랑말랑 방화벽.app"
 ```
 
-맥에서 명령을 받았으면 압축을 푼 폴더에서 `xattr -d com.apple.quarantine hossam-firewall`을 실행함
+맥에서 명령을 받았으면 압축을 푼 폴더에서 `xattr -d com.apple.quarantine mallang-firewall`을 실행함
 
-윈도우는 압축을 풀고 `hossam-firewall-gui.exe`를 실행함. 「Windows의 PC 보호」 창이 뜨면 「추가 정보」, 「실행」 순서로 고름
+윈도우는 압축을 풀고 `mallang-firewall-gui.exe`를 실행함. 「Windows의 PC 보호」 창이 뜨면 「추가 정보」, 「실행」 순서로 고름
 
 ## 화면
 
@@ -140,7 +142,7 @@ xattr -d -r com.apple.quarantine "/Applications/Hossam Firewall.app"
 
 ### 도움말
 
-누르면 [그림으로 따라 하는 사용법](https://hossam.kr/apps/hossam-firewall/manual.html)이 기본 브라우저에서 열림
+누르면 [그림으로 따라 하는 사용법](https://hossam.kr/apps/mallang-firewall/manual.html)이 기본 브라우저에서 열림
 
 - 맥: 화면 맨 위 메뉴 막대의 「도움말」, 「사용법」 또는 앱 왼쪽 메뉴 맨 아래의 「도움말」
 - 윈도우: 앱 왼쪽 메뉴 맨 아래의 「도움말」
@@ -154,7 +156,7 @@ xattr -d -r com.apple.quarantine "/Applications/Hossam Firewall.app"
 - 로그인: 처음 보낼 때 브라우저에서 GitHub 로그인 필요
 - 로그인 정보 보관: 맥 키체인이나 윈도우 자격 증명 관리자. 쓸 수 없으면 앱이 켜져 있는 동안만 기억
 - 쓰던 글: 등록에 성공할 때까지 이 컴퓨터의 앱 설정 폴더에 보관
-- 명령(`hossam-firewall`)에는 없는 기능
+- 명령(`mallang-firewall`)에는 없는 기능
 
 ## 보호 목록
 
@@ -200,15 +202,15 @@ xattr -d -r com.apple.quarantine "/Applications/Hossam Firewall.app"
 
 ## 명령
 
-화면 앱과 [따로 설치하는](#명령-설치) `hossam-firewall`은 AI와 스크립트용 명령임. 표준 출력에 JSON 하나를 내며, 화면과 같은 핵심 기능, 보호 목록, 변경 기록을 씀. AI 연동은 이 명령뿐이고 MCP 서버는 없음
+화면 앱과 [따로 설치하는](#명령-설치) `mallang-firewall`은 AI와 스크립트용 명령임. 표준 출력에 JSON 하나를 내며, 화면과 같은 핵심 기능, 보호 목록, 변경 기록을 씀. AI 연동은 이 명령뿐이고 MCP 서버는 없음. `hossam-firewall`이라는 이름으로 불러도 똑같이 동작함
 
 ```sh
-hossam-firewall diagnose 8080
+mallang-firewall diagnose 8080
 ```
 
 | 명령 | 하는 일 | 바꿈 |
 |:--|:--|:--|
-| `hossam-firewall` | 도움말 | |
+| `mallang-firewall` | 도움말 | |
 | `status [--with-pf]` | 상태 요약 | |
 | `diagnose <포트> [--with-pf]` | 원인 찾기 | |
 | `port list [--with-pf]` | 규칙과 연결 대기 포트 | |
@@ -254,9 +256,9 @@ npx @tauri-apps/cli@2.13.1 build --no-bundle     # 윈도우
 
 | 결과 | 위치 |
 |:--|:--|
-| 명령 | `target/release/hossam-firewall` |
-| 맥 앱 | `target/release/bundle/macos/Hossam Firewall.app` |
-| 윈도우 앱 | `target/release/hossam-firewall-gui.exe` |
+| 명령 | `target/release/mallang-firewall` |
+| 맥 앱 | `target/release/bundle/macos/말랑말랑 방화벽.app` |
+| 윈도우 앱 | `target/release/mallang-firewall-gui.exe` |
 
 GitHub Actions의 Build 실행마다 맥 Apple Silicon과 윈도우용 앱과 명령의 압축 파일이 올라감. `v0.1.0`처럼 `v`로 시작하는 태그를 push하면 두 빌드가 모두 성공한 뒤 릴리스도 만듦. 태그와 앱 버전이 다르거나 `.github/release-notes/<태그>.md`가 없으면 실패함
 
@@ -268,7 +270,7 @@ GitHub Actions의 Build 실행마다 맥 Apple Silicon과 윈도우용 앱과 �
 
 ## 문서
 
-- [사용법](https://hossam.kr/apps/hossam-firewall/manual.html): 그림을 보며 따라 하는 설치, 실습, 기능별 설명
+- [사용법](https://hossam.kr/apps/mallang-firewall/manual.html): 그림을 보며 따라 하는 설치, 실습, 기능별 설명
 - [설계](docs/DESIGN.md)
 - [화면 시안](docs/mockup/gui.html): 예시 값만 사용
 - [이전 터미널 메뉴 시안](docs/mockup/index.html): 기록용

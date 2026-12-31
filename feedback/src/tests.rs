@@ -110,7 +110,7 @@ impl std::ops::Drop for Lab {
 fn lab(store: Memory, replies: Vec<Reply>) -> Lab {
     static NUMBER: AtomicU32 = AtomicU32::new(0);
     let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-    let name = format!("hossam-firewall-feedback-{}-{number}", std::process::id());
+    let name = format!("mallang-firewall-feedback-{}-{number}", std::process::id());
     let dir = std::env::temp_dir().join(name);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -197,7 +197,7 @@ fn token() -> Reply {
 }
 
 fn created() -> Reply {
-    let url = "https://github.com/leekh4232/hossam-firewall/issues/12";
+    let url = "https://github.com/leekh4232/mallang-firewall/issues/12";
     Json(201, json!({"number": 12, "html_url": url}))
 }
 
@@ -245,7 +245,7 @@ fn first_send_signs_in_then_registers() {
     let last = calls.last().unwrap();
     assert!(
         last.head
-            .starts_with("post /repos/leekh4232/hossam-firewall/issues ")
+            .starts_with("post /repos/leekh4232/mallang-firewall/issues ")
     );
     assert!(last.head.contains("authorization: bearer ghu_new"));
     let sent: Value = serde_json::from_str(&last.body).unwrap();
@@ -301,7 +301,7 @@ fn manual_page_is_fixed() {
     let manual = lab.feedback.page(Page::Manual);
     assert_eq!(
         manual.as_deref(),
-        Some("https://hossam.kr/apps/hossam-firewall/manual.html")
+        Some("https://hossam.kr/apps/mallang-firewall/manual.html")
     );
 }
 
