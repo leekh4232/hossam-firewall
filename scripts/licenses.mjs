@@ -58,7 +58,7 @@ const list = crates.map((c) => `- ${c.name} ${c.version} | ${c.license ?? "아�
 const texts = [...users].map(([body, names]) => `${line}\n${[...names].join(", ")}\n${line}\n\n${body}\n`);
 writeFileSync(
   OUTPUT,
-  `Hossam Firewall에 들어가는 외부 라이브러리의 라이선스
+  `말랑말랑 방화벽에 들어가는 외부 라이브러리의 라이선스
 
 macOS와 Windows 실행 파일에 들어가는 Rust 크레이트 ${crates.length}개의 목록과 라이선스 원문임
 각 크레이트의 소스 코드는 아래 주소나 https://crates.io/crates/<이름>/<버전>에서 받을 수 있음

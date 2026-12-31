@@ -1,14 +1,19 @@
-/* 기획 시안 docs/mockup/gui.css에서 옮긴 것. 밝기는 시스템 설정을 따른다 */
+/* 기획 시안 docs/mockup/gui.css에서 옮긴 것. 밝기는 시스템 설정을 따른다.
+   ok, warn, bad는 허용, 경고, 차단을 뜻하는 색이라 민트(accent, pick, jelly)와 섞어 쓰지 않는다 */
 :root{
   color-scheme:light dark;
   --bg:#fff;
-  --side:#eef0f3;
+  --side:#f1f1f6;
   --field:#fff;
-  --ink:#20252c;
-  --sub:#5b6470;
-  --line:#d5d9df;
-  --accent:#2a56ad;
+  --ink:#1f1e38;
+  --sub:#5b5a78;
+  --line:#d9d8e4;
+  --accent:#14735a;
   --on-accent:#fff;
+  --menu:#e6f8f1;
+  --hover:#d3f1e6;
+  --pick:#bdebda;
+  --jelly:#6fd8b5;
   --ok:#1a7a34;
   --warn:#835b00;
   --bad:#b3261e;
@@ -19,14 +24,17 @@
 }
 @media (prefers-color-scheme:dark){
   :root{
-    --bg:#1d2025;
-    --side:#16181c;
-    --field:#262a30;
-    --ink:#e4e7eb;
-    --sub:#a3abb6;
-    --line:#363b43;
-    --accent:#8db2ff;
-    --on-accent:#10182a;
+    --bg:#1d1d27;
+    --side:#252531;
+    --field:#272734;
+    --ink:#e9e8f2;
+    --sub:#a9a8bf;
+    --line:#3a3a4a;
+    --accent:#6fd8b5;
+    --on-accent:#1f1e38;
+    --menu:#172622;
+    --hover:#20372f;
+    --pick:#285244;
     --ok:#5fc77a;
     --warn:#d9b44a;
     --bad:#f58b81;
@@ -44,10 +52,10 @@ button,input,textarea{font:inherit;color:inherit}
 :is(button,input,textarea):focus-visible,.choice label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 
 /* 왼쪽 메뉴 */
-.side{padding:16px 8px;background:var(--side);border-right:1px solid var(--line)}
+.side{padding:16px 8px;background:var(--menu);border-right:1px solid var(--line)}
 .side button{display:flex;justify-content:space-between;align-items:center;width:100%;padding:7px 10px;border:0;background:none}
-.side button:hover{background:var(--line)}
-.side button[aria-current]{background:var(--accent);color:var(--on-accent);font-weight:600}
+.side button:hover{background:var(--hover)}
+.side button[aria-current]{background:var(--pick);font-weight:600}
 #side-feedback{margin-top:16px}
 .side small{color:var(--warn);font-size:12px}
 .side [aria-current] small{color:inherit}
@@ -69,7 +77,7 @@ button,input,textarea{font:inherit;color:inherit}
 
 button{padding:4px 12px;border:1px solid var(--line);border-radius:4px;background:var(--field);cursor:pointer;white-space:nowrap}
 button:hover{border-color:var(--sub)}
-button.main{border-color:var(--accent);background:var(--accent);color:var(--on-accent);font-weight:600}
+button.main{border-color:var(--ink);background:var(--ink);color:var(--on-accent);font-weight:600}
 button.danger{border-color:var(--bad);background:var(--bad);color:var(--on-bad);font-weight:600}
 button:disabled{border-color:var(--line);background:var(--side);color:var(--sub);cursor:default}
 input:is([type=text],[type=search]){padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--field)}
@@ -114,8 +122,8 @@ td small{margin-left:4px;color:var(--sub);font-size:12px}
 .steps li:has(.ok)::before{border-color:var(--ok);background:var(--ok)}
 .steps li:has(.warn)::before{border-color:var(--warn)}
 .steps li:has(.bad)::before{border-color:var(--bad);border-radius:0;background:var(--bad)}
-.steps li:has(.now)::before{border-color:var(--accent);background:var(--accent)}
-.now{color:var(--accent);font-weight:600}
+.steps li:has(.now)::before{border-color:var(--accent);background:var(--jelly)}
+.now{font-weight:600}
 
 .finder{display:flex;align-items:center;gap:8px;margin-bottom:20px}
 .finder input{width:96px}
@@ -138,7 +146,7 @@ td small{margin-left:4px;color:var(--sub);font-size:12px}
 .choice label{position:relative;padding:4px 12px;border:1px solid var(--line);background:var(--field);cursor:pointer}
 .choice label+label{margin-left:-1px}
 .choice input{position:absolute;opacity:0}
-.choice label:has(:checked){z-index:1;border-color:var(--accent);background:var(--accent);color:var(--on-accent);font-weight:600}
+.choice label:has(:checked){z-index:1;border-color:var(--accent);background:var(--pick);font-weight:600}
 .choice label:has(:disabled){background:var(--side);color:var(--sub);text-decoration:line-through;cursor:default}
 .change{margin:16px 0;padding:10px 12px;background:var(--side)}
 .change div{display:grid;grid-template-columns:132px 1fr;padding:2px 0}

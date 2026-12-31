@@ -1,6 +1,6 @@
 # 외부 라이브러리 고지
 
-Hossam Firewall이 직접 쓰는 외부 라이브러리와 라이선스 목록임. 실행 파일에 들어가는 라이브러리 전체의 목록, 저작권 표시, 라이선스 원문은 [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt)에 있음
+말랑말랑 방화벽이 직접 쓰는 외부 라이브러리와 라이선스 목록임. 실행 파일에 들어가는 라이브러리 전체의 목록, 저작권 표시, 라이선스 원문은 [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt)에 있음
 
 Rust 표준 라이브러리의 저작권 표시와 라이선스 원문은 배포 압축 파일에 함께 든 `COPYRIGHT-library.html`에 있음
 

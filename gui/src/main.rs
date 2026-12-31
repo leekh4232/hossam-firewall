@@ -1,16 +1,16 @@
-//! Hossam Firewall 화면. 값을 읽고 바꾸는 일은 모두 `hossam_firewall::core`가 한다.
+//! 말랑말랑 방화벽 화면. 값을 읽고 바꾸는 일은 모두 `mallang_firewall::core`가 한다.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use hossam_firewall::core::error::{Error, Result};
-use hossam_firewall::core::history::Record;
-use hossam_firewall::core::model::{Change, Diagnosis, Overview, Proto, Via};
-use hossam_firewall::core::protect::{self, Item, List};
-use hossam_firewall::core::{self, Preview, Request, platform};
-use hossam_firewall_feedback::{Draft, Failure, Feedback, Page, SignedIn};
+use mallang_firewall::core::error::{Error, Result};
+use mallang_firewall::core::history::Record;
+use mallang_firewall::core::model::{Change, Diagnosis, Overview, Proto, Via};
+use mallang_firewall::core::protect::{self, Item, List};
+use mallang_firewall::core::{self, Preview, Request, platform};
+use mallang_firewall_feedback::{Draft, Failure, Feedback, Page, SignedIn};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::ipc::Channel;
@@ -21,7 +21,7 @@ use tauri_plugin_dialog::DialogExt;
 static CHANGING: AtomicBool = AtomicBool::new(false);
 
 /// 불편한 점 보내기에 함께 보내는 앱의 이름과 버전
-const APP: &str = concat!("Hossam Firewall ", env!("CARGO_PKG_VERSION"));
+const APP: &str = concat!("말랑말랑 방화벽 ", env!("CARGO_PKG_VERSION"));
 
 struct Changing;
 
@@ -354,15 +354,15 @@ const MANUAL: &str = "manual";
 #[cfg(target_os = "macos")]
 fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
-    let quit = MenuItem::with_id(app, QUIT, "Hossam Firewall 끝내기", true, Some("Cmd+Q"))?;
+    let quit = MenuItem::with_id(app, QUIT, "말랑말랑 방화벽 끝내기", true, Some("Cmd+Q"))?;
     let main = Submenu::with_items(
         app,
-        "Hossam Firewall",
+        "말랑말랑 방화벽",
         true,
         &[
-            &Item::about(app, Some("Hossam Firewall에 관하여"), None)?,
+            &Item::about(app, Some("말랑말랑 방화벽에 관하여"), None)?,
             &Item::separator(app)?,
-            &Item::hide(app, Some("Hossam Firewall 가리기"))?,
+            &Item::hide(app, Some("말랑말랑 방화벽 가리기"))?,
             &Item::separator(app)?,
             &quit,
         ],

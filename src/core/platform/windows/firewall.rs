@@ -149,7 +149,7 @@ impl Firewall {
         unsafe {
             let rule: INetFwRule = CoCreateInstance(&NetFwRule, None, CLSCTX_INPROC_SERVER)?;
             rule.SetName(&BSTR::from(&own.name))?;
-            rule.SetDescription(&BSTR::from("hossam-firewall이 넣은 규칙"))?;
+            rule.SetDescription(&BSTR::from("말랑말랑 방화벽이 넣은 규칙"))?;
             rule.SetDirection(NET_FW_RULE_DIR_IN)?;
             rule.SetProtocol(own.protocol)?;
             if let Some(port) = port {

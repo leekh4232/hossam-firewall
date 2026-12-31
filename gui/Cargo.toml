@@ -1,15 +1,15 @@
 [package]
-name = "hossam-firewall-gui"
-version = "0.1.5"
+name = "mallang-firewall-gui"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
-description = "Hossam Firewall 화면"
+description = "말랑말랑 방화벽 화면"
 license = "AGPL-3.0-or-later"
 publish = false
 
 [dependencies]
-hossam-firewall = { path = ".." }
-hossam-firewall-feedback = { path = "../feedback" }
+mallang-firewall = { path = ".." }
+mallang-firewall-feedback = { path = "../feedback" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2.13.1", features = [] }

@@ -1,9 +1,9 @@
 [package]
-name = "hossam-firewall-feedback"
+name = "mallang-firewall-feedback"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-description = "Hossam Firewall 화면의 불편한 점 보내기"
+description = "말랑말랑 방화벽 화면의 불편한 점 보내기"
 license = "AGPL-3.0-or-later"
 publish = false
 

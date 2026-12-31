@@ -473,7 +473,7 @@ pub fn wanted(change: &Change, keep: bool, record: u64) -> Result<State> {
                 "blocked_by_other_rule",
                 "다른 프로그램이 넣은 차단 규칙이 있어 허용 규칙을 더하지 않았습니다.",
             )
-            .next("사람이 Hossam Firewall 앱의 원인 찾기에서 그 차단 규칙을 끌 수 있습니다.")
+            .next("사람이 말랑말랑 방화벽 앱의 원인 찾기에서 그 차단 규칙을 끌 수 있습니다.")
             .details(serde_json::to_value(blocking)?));
         }
     }

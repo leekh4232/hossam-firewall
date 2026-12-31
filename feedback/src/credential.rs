@@ -4,7 +4,7 @@
 const SERVICE: &str = "io.github.leekh4232.hossam-firewall.feedback";
 const ACCOUNT: &str = "github";
 /// 키체인 접근을 묻는 창과 키체인 앱에 보이는 이름
-const LABEL: &str = "Hossam Firewall";
+const LABEL: &str = "말랑말랑 방화벽";
 
 /// 저장소를 쓸 수 없음. 잠겼거나 사용자가 접근을 거부한 때도 같다.
 #[derive(Debug)]

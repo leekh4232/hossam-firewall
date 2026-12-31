@@ -7,13 +7,13 @@ use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
 
-use hossam_firewall::core::error::{Error, Result};
-use hossam_firewall::core::model::{Change, Profile, Proto, Via};
-use hossam_firewall::core::{self, Request, platform, protect};
+use mallang_firewall::core::error::{Error, Result};
+use mallang_firewall::core::model::{Change, Profile, Proto, Via};
+use mallang_firewall::core::{self, Request, platform, protect};
 
 /// macOS·Windows 방화벽 상태를 보고 관리함
 #[derive(Parser)]
-#[command(name = "hossam-firewall", version, arg_required_else_help = true)]
+#[command(name = "mallang-firewall", version, arg_required_else_help = true)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -147,7 +147,7 @@ pub fn run() -> ExitCode {
         Err(e) => {
             let _ = e.print();
             Err(Error::usage("명령이나 인자가 잘못되었습니다.")
-                .next("hossam-firewall --help로 쓰는 법을 확인하세요."))
+                .next("mallang-firewall --help로 쓰는 법을 확인하세요."))
         }
     };
     warnings.extend(core::warnings());
@@ -270,11 +270,11 @@ mod tests {
             "undo 12",
             "protect list",
         ] {
-            let args = std::iter::once("hossam-firewall").chain(line.split(' '));
+            let args = std::iter::once("mallang-firewall").chain(line.split(' '));
             assert!(Cli::try_parse_from(args).is_ok(), "{line}");
         }
         for line in ["port close 0", "port close 65536", "protect add 22"] {
-            let args = std::iter::once("hossam-firewall").chain(line.split(' '));
+            let args = std::iter::once("mallang-firewall").chain(line.split(' '));
             assert!(Cli::try_parse_from(args).is_err(), "{line}");
         }
     }

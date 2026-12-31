@@ -10,7 +10,7 @@ use crate::{Failure, Issue};
 
 /// 모든 Hossam 앱이 함께 쓰는 GitHub App의 Client ID. 공개해도 되는 값이다.
 const CLIENT_ID: &str = "Iv23li9tblDqvQfLGF2q";
-const REPO: &str = "leekh4232/hossam-firewall";
+const REPO: &str = "leekh4232/mallang-firewall";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -43,7 +43,7 @@ enum Lost {
 /// 등록이 두 번 되지 않게 라이브러리가 스스로 다시 보내는 것도 끈다.
 fn client() -> reqwest::Result<Client> {
     let builder = Client::builder()
-        .user_agent("hossam-firewall")
+        .user_agent("mallang-firewall")
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(CONNECT_TIMEOUT)
