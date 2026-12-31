@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const OUTPUT = "THIRD_PARTY_LICENSES.txt";
-const TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc"];
+const TARGETS = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"];
 const LICENSE_FILE = /^(licen[sc]e|copying|copyright|notice|unlicense)/i;
 /** 배포된 크레이트에 라이선스 파일이 없으면 원본 저장소에서 받는다. */
 const UPSTREAM = {

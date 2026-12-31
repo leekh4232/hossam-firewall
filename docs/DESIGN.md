@@ -215,7 +215,7 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 ### 단점
 
 - Go보다 빌드가 느리고 소유권 규칙 때문에 코드가 엄격한 편임(일반적인 특성이며 재지 않음)
-- Intel 맥(`x86_64-apple-darwin`)은 Rust 지원 2단계라 빌드는 보장되지만 시험은 보장되지 않음
+- 맥은 Apple Silicon만 지원함. Intel 맥용 파일은 0.1.5까지만 만들었음(주인 결정 2026-12-31)
 - Tauri는 운영체제의 웹 화면(맥 WKWebView, 윈도우 WebView2)을 씀. WebView2가 없는 윈도우에는 따로 설치해야 함
 - 시안의 CSS는 `light-dark()`를 써 맥은 Safari 17.5, 윈도우는 WebView2 123 이상이 필요함. 앱은 색 변수를 `prefers-color-scheme`으로 나눠 적어 하한을 낮춤
 
@@ -226,7 +226,7 @@ Rust로 만듦. 판은 2026-12-22에 crates.io와 Rust 배포 목록에서 확�
 
 ### 자동 빌드
 
-- GitHub Actions에서 맥 Apple Silicon, 맥 Intel, 윈도우를 각각 빌드함. 공개 저장소라 승인 없이 돌림
+- GitHub Actions에서 맥 Apple Silicon과 윈도우를 각각 빌드함. 공개 저장소라 승인 없이 돌림
 - push와 Pull Request에서 형식 검사, 정적 검사, 자동 시험, 빌드를 함. 릴리스는 버전 태그를 올릴 때만 만듦
 - 자동 시험은 고정된 예시 출력과 러너 안의 가짜 서버만 씀. 러너의 방화벽을 바꾸지 않음
 

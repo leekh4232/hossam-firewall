@@ -100,20 +100,18 @@ scoop install hossam/hossam-firewall-cli
 | 화면 앱 | 파일 |
 |:--|:--|
 | 맥 Apple Silicon | [`hossam-firewall-macos-arm64.zip`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/hossam-firewall-macos-arm64.zip) |
-| 맥 Intel | [`hossam-firewall-macos-x64.zip`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/hossam-firewall-macos-x64.zip) |
 | 윈도우 64비트 | [`hossam-firewall-windows-x64.zip`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/hossam-firewall-windows-x64.zip) |
 
 | 명령 | 파일 |
 |:--|:--|
 | 맥 Apple Silicon | [`hossam-firewall-cli-macos-arm64.zip`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/hossam-firewall-cli-macos-arm64.zip) |
-| 맥 Intel | [`hossam-firewall-cli-macos-x64.zip`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/hossam-firewall-cli-macos-x64.zip) |
 | 윈도우 64비트 | [`hossam-firewall-cli-windows-x64.zip`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/hossam-firewall-cli-windows-x64.zip) |
 
 받은 파일의 SHA-256 값은 [`SHA256SUMS.txt`](https://github.com/leekh4232/hossam-firewall/releases/latest/download/SHA256SUMS.txt)와 견줄 수 있음. 맥은 `shasum -a 256 <파일>`, 윈도우 PowerShell은 `Get-FileHash <파일>`로 구함
 
 ### 최소 요구
 
-- 맥: macOS 13 이상, Apple Silicon이나 Intel
+- 맥: macOS 13 이상, Apple Silicon. Intel 맥은 지원하지 않음
 - 윈도우: Windows 10 이상 64비트, 화면 앱은 [WebView2 런타임](https://developer.microsoft.com/microsoft-edge/webview2/) 필요. Windows 11에는 들어 있음
 
 ### 서명하지 않은 앱 열기
@@ -199,7 +197,6 @@ xattr -d -r com.apple.quarantine "/Applications/Hossam Firewall.app"
 - 맥에서 FileVault가 켜진 상태의 재부팅
 - 첫 클릭이 사라지던 문제를 고친 뒤의 실제 동작
 - 「불편한 점 보내기」의 실제 로그인·등록
-- 인텔 맥에서의 실행. 빌드만 성공
 
 ## 명령
 
@@ -261,7 +258,7 @@ npx @tauri-apps/cli@2.13.1 build --no-bundle     # 윈도우
 | 맥 앱 | `target/release/bundle/macos/Hossam Firewall.app` |
 | 윈도우 앱 | `target/release/hossam-firewall-gui.exe` |
 
-GitHub Actions의 Build 실행마다 맥 Apple Silicon, 맥 Intel, 윈도우용 앱과 명령의 압축 파일이 올라감. `v0.1.0`처럼 `v`로 시작하는 태그를 push하면 세 빌드가 모두 성공한 뒤 릴리스도 만듦. 태그와 앱 버전이 다르거나 `.github/release-notes/<태그>.md`가 없으면 실패함
+GitHub Actions의 Build 실행마다 맥 Apple Silicon과 윈도우용 앱과 명령의 압축 파일이 올라감. `v0.1.0`처럼 `v`로 시작하는 태그를 push하면 두 빌드가 모두 성공한 뒤 릴리스도 만듦. 태그와 앱 버전이 다르거나 `.github/release-notes/<태그>.md`가 없으면 실패함
 
 ## 라이선스
 
