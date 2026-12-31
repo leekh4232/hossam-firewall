@@ -69,9 +69,10 @@ scoop install hossam/mallang-firewall
 ### 업데이트와 삭제
 
 - 맥 업데이트: 앱을 끝낸 뒤 `brew update`, `brew upgrade --cask mallang-firewall` 실행. 맥이 다시 막으면 `xattr` 명령 재실행
+- 믿을 수 없는 저장소라는 안내가 나올 때: 앱은 `brew trust --cask leekh4232/tap/mallang-firewall`, 명령은 `brew trust --cask leekh4232/tap/mallang-firewall-cli`를 실행하고 다시 하기
 - 맥 삭제: `brew uninstall --cask mallang-firewall`
 - 윈도우 업데이트: 앱을 완전히 끝낸 뒤 `scoop update`, `scoop update mallang-firewall` 실행
-- 윈도우에서 `scoop list`에 `hossam-firewall`이 보일 때: `scoop uninstall hossam-firewall`, `scoop install hossam/mallang-firewall` 순서로 한 번 실행. `hossam-firewall-cli`도 같은 방법. 설정과 변경 기록은 유지
+- 윈도우에서 `scoop list`에 `hossam-firewall`이나 `hossam-firewall-cli`가 보일 때: `scoop update` 뒤에 그 이름으로 업데이트. 설정과 변경 기록은 유지
 - 윈도우 삭제: `scoop uninstall mallang-firewall`
 
 지우기 전에 앱의 변경 기록에서 남겨 둘 까닭이 없는 변경을 되돌리고 앱을 끝냄. 앱을 지워도 아래는 그대로 남음
